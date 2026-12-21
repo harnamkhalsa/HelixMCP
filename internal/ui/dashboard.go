@@ -579,50 +579,55 @@ const dashboardHTML = `<!doctype html>
     --err: #ef4444;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.45; overflow-x: hidden; }
-  .wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 48px; }
-  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
-  .brand { display: flex; align-items: center; gap: 10px; }
-  .logo { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg, #2563eb, #06b6d4); display: grid; place-items: center; font-weight: 800; font-size: 15px; color: #fff; flex-shrink: 0; }
-  h1 { font-size: 19px; margin: 0; letter-spacing: -0.01em; }
-  .sub { font-size: 12px; color: var(--muted); }
-  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; border: 1px solid var(--border); background: #141d2e; color: #cbd5e1; white-space: nowrap; }
+  html, body { margin: 0; padding: 0; background: radial-gradient(900px 420px at 50% -120px, rgba(37,99,235,0.22), transparent 65%), var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.55; overflow-x: hidden; min-height: 100vh; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 28px 20px 56px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 24px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo { width: 38px; height: 38px; border-radius: 11px; background: linear-gradient(135deg, #2563eb, #06b6d4); display: grid; place-items: center; font-weight: 800; font-size: 16px; color: #fff; flex-shrink: 0; box-shadow: 0 8px 24px rgba(37,99,235,.35); }
+  h1 { font-size: 21px; margin: 0; letter-spacing: -0.015em; }
+  .sub { font-size: 12.5px; color: var(--muted); }
+  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 13px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; border: 1px solid var(--border); background: #141d2e; color: #cbd5e1; white-space: nowrap; }
   .dot { width: 8px; height: 8px; border-radius: 999px; background: #64748b; }
   .pill.connected { border-color: rgba(16,185,129,.45); background: rgba(16,185,129,.12); color: #6ee7b7; }
-  .pill.connected .dot { background: var(--ok); }
+  .pill.connected .dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
   .pill.connecting, .pill.reconnecting { border-color: rgba(245,158,11,.45); background: rgba(245,158,11,.12); color: #fcd34d; }
   .pill.connecting .dot, .pill.reconnecting .dot { background: var(--warn); }
   .pill.error, .pill.handle_taken, .pill.auth_required { border-color: rgba(239,68,68,.5); background: rgba(239,68,68,.12); color: #fca5a5; }
   .pill.error .dot, .pill.handle_taken .dot, .pill.auth_required .dot { background: var(--err); }
-  .grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
-  @media (min-width: 860px) { .grid-2 { grid-template-columns: 1.15fr 0.85fr; } }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; min-width: 0; }
-  .hero { background: linear-gradient(180deg, #131d31 0%, #0f1625 100%); border-color: #26395a; margin-bottom: 16px; }
-  .card h2 { margin: 0 0 12px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: #9db2ce; }
-  .hero-row { display: grid; grid-template-columns: 1fr; gap: 14px; }
-  @media (min-width: 720px) { .hero-row { grid-template-columns: 1.3fr 1fr; } }
-  .field-box { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; min-width: 0; }
-  .field-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; word-break: break-all; color: #e2e8f0; }
-  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-  button, a.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--border); background: #182236; color: var(--text); padding: 8px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; transition: background .15s, border-color .15s; }
-  button:hover, a.btn:hover { background: #21304b; border-color: #36507d; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
+  @media (min-width: 900px) { .grid-2 { grid-template-columns: 1.12fr 0.88fr; } }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 22px; min-width: 0; box-shadow: 0 12px 32px rgba(0,0,0,.24); }
+  .hero { background: linear-gradient(180deg, #131f35 0%, #0e1524 100%); border-color: #293e63; margin-bottom: 22px; padding: 24px; }
+  .card h2 { margin: 0 0 16px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: #9db2ce; }
+  .hero-row { display: grid; grid-template-columns: 1fr; gap: 18px; }
+  @media (min-width: 760px) { .hero-row { grid-template-columns: 1.35fr 1fr; } }
+  .field-box { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 16px; min-width: 0; }
+  .field-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; word-break: break-all; color: #f1f5f9; padding: 4px 0; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  button, a.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--border); background: #182338; color: var(--text); padding: 9px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; transition: background .15s, border-color .15s, transform .1s; }
+  button:hover, a.btn:hover { background: #223250; border-color: #3b588a; }
   button.primary, a.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.primary:hover, a.btn.primary:hover { background: var(--accent-hover); }
-  button.danger { background: rgba(239,68,68,.15); border-color: rgba(239,68,68,.55); color: #fecaca; }
-  button.danger:hover { background: rgba(239,68,68,.28); }
-  button.sm { padding: 5px 9px; font-size: 11.5px; }
-  .err-banner { margin-top: 12px; background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.45); color: #fecaca; border-radius: 9px; padding: 9px 12px; font-size: 12.5px; display: none; word-break: break-word; }
-  .modes { display: grid; grid-template-columns: 1fr; gap: 10px; }
-  .mode-card { border: 1px solid var(--border); background: var(--card2); border-radius: 11px; padding: 12px; }
-  .mode-card.active { border-color: #3b82f6; background: #101b30; box-shadow: 0 0 0 1px rgba(59,130,246,.35) inset; }
-  .mode-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .mode-title { font-weight: 700; font-size: 13.5px; }
-  .mode-desc { font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
-  .mode-badge { font-size: 10px; padding: 2px 7px; border-radius: 999px; background: #1a2942; color: #93c5fd; text-transform: uppercase; letter-spacing: 0.05em; }
-  .inputs { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 8px; }
-  @media (min-width: 560px) { .inputs.two { grid-template-columns: 1fr 1.4fr; } }
-  input[type=text] { width: 100%; min-width: 0; background: #070b13; border: 1px solid #2b3a55; border-radius: 8px; color: #f8fafc; padding: 8px 10px; font-size: 12.5px; font-family: ui-monospace, SFMono-Regular, monospace; }
+  button.danger { background: rgba(239,68,68,.14); border-color: rgba(239,68,68,.5); color: #fecaca; }
+  button.danger:hover { background: rgba(239,68,68,.26); }
+  button.sm { padding: 7px 12px; font-size: 12px; }
+  .err-banner { margin-top: 14px; background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.45); color: #fecaca; border-radius: 10px; padding: 10px 14px; font-size: 12.5px; display: none; word-break: break-word; }
+  .modes { display: grid; grid-template-columns: 1fr; gap: 11px; }
+  .mode-card { border: 1px solid var(--border); background: var(--card2); border-radius: 12px; padding: 14px 16px; transition: border-color .15s, background .15s; cursor: pointer; }
+  .mode-card:hover { border-color: #31476e; }
+  .mode-card.active { border-color: #10b981; background: #0f1d2e; box-shadow: 0 0 0 1px rgba(16,185,129,.28) inset; }
+  .mode-card.expanded { border-color: #3b82f6; background: #101b30; cursor: default; }
+  .mode-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .mode-title { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .mode-desc { font-size: 12.5px; color: var(--muted); margin: 5px 0 0; }
+  .mode-body { display: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid #1d2a42; }
+  .mode-card.expanded .mode-body { display: block; }
+  .mode-badge { font-size: 10.5px; padding: 3px 9px; border-radius: 999px; background: #1a2942; color: #93c5fd; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+  .mode-card.active .mode-badge { background: rgba(16,185,129,.16); color: #6ee7b7; }
+  .inputs { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
+  .input-lbl { font-size: 11px; color: var(--muted); margin-bottom: 4px; display: block; font-weight: 600; }
+  input[type=text] { width: 100%; min-width: 0; background: #070b13; border: 1px solid #2b3a55; border-radius: 9px; color: #f8fafc; padding: 10px 12px; font-size: 13px; font-family: ui-monospace, SFMono-Regular, monospace; }
   input[type=text]:focus { outline: none; border-color: var(--accent); }
   .proj-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--card2); border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; margin-bottom: 8px; min-width: 0; }
   .proj-info { min-width: 0; flex: 1; }
@@ -683,7 +688,7 @@ const dashboardHTML = `<!doctype html>
 
   <div class="grid grid-2">
     <section class="card">
-      <h2>Connection Mode (5 Free Modes)</h2>
+      <h2>Connection Mode (Click Any Mode to Configure)</h2>
       <div class="modes">
         <div class="mode-card" data-mode="relay">
           <div class="mode-head">
@@ -691,11 +696,13 @@ const dashboardHTML = `<!doctype html>
             <span class="mode-badge">Zero Login · Permanent</span>
           </div>
           <div class="mode-desc">Claim a secret-locked <code>/u/&lt;handle&gt;/mcp</code> URL over outbound TLS WebSocket.</div>
-          <div class="inputs two">
-            <input id="relayHandle" type="text" placeholder="handle (e.g. jasveer)" autocomplete="off">
-            <input id="relayURL" type="text" placeholder="https://helixmcp-relay.harnamkhalsa.workers.dev" autocomplete="off">
+          <div class="mode-body">
+            <div class="inputs">
+              <div><span class="input-lbl">Custom Handle</span><input id="relayHandle" type="text" placeholder="e.g. jasveer" autocomplete="off"></div>
+              <div><span class="input-lbl">Cloud Relay Worker URL</span><input id="relayURL" type="text" placeholder="https://helixmcp-relay.harnamkhalsa.workers.dev" autocomplete="off"></div>
+            </div>
+            <button class="primary sm" onclick="saveMode('relay')">Save &amp; Connect Relay</button>
           </div>
-          <button class="primary sm" onclick="saveMode('relay')">Save &amp; Connect</button>
         </div>
 
         <div class="mode-card" data-mode="custom-worker">
@@ -704,11 +711,13 @@ const dashboardHTML = `<!doctype html>
             <span class="mode-badge">100% Private Cloud</span>
           </div>
           <div class="mode-desc">Connect to your own free-plan <code>*.workers.dev</code> Durable Object relay.</div>
-          <div class="inputs two">
-            <input id="cwHandle" type="text" placeholder="handle (e.g. dev)" autocomplete="off">
-            <input id="cwURL" type="text" placeholder="https://helixmcp.yourname.workers.dev" autocomplete="off">
+          <div class="mode-body">
+            <div class="inputs">
+              <div><span class="input-lbl">Handle</span><input id="cwHandle" type="text" placeholder="e.g. dev" autocomplete="off"></div>
+              <div><span class="input-lbl">Your Private Worker URL</span><input id="cwURL" type="text" placeholder="https://helixmcp-relay.yourname.workers.dev" autocomplete="off"></div>
+            </div>
+            <button class="primary sm" onclick="saveMode('custom-worker')">Save &amp; Connect Private Worker</button>
           </div>
-          <button class="primary sm" onclick="saveMode('custom-worker')">Save &amp; Connect</button>
         </div>
 
         <div class="mode-card" data-mode="devtunnel">
@@ -717,7 +726,9 @@ const dashboardHTML = `<!doctype html>
             <span class="mode-badge">*.devtunnels.ms</span>
           </div>
           <div id="dtStatus" class="mode-desc">Checking devtunnel CLI status...</div>
-          <button class="primary sm" onclick="saveMode('devtunnel')">Activate Dev Tunnel</button>
+          <div class="mode-body">
+            <button class="primary sm" onclick="saveMode('devtunnel')">Activate GitHub Dev Tunnel</button>
+          </div>
         </div>
 
         <div class="mode-card" data-mode="quick">
@@ -726,7 +737,9 @@ const dashboardHTML = `<!doctype html>
             <span class="mode-badge">*.trycloudflare.com</span>
           </div>
           <div class="mode-desc">Zero login. Auto-downloads the official <code>cloudflared</code> binary if missing.</div>
-          <button class="primary sm" onclick="saveMode('quick')">Activate Quick Tunnel</button>
+          <div class="mode-body">
+            <button class="primary sm" onclick="saveMode('quick')">Activate Guest Quick Tunnel</button>
+          </div>
         </div>
 
         <div class="mode-card" data-mode="named">
@@ -735,10 +748,12 @@ const dashboardHTML = `<!doctype html>
             <span class="mode-badge">Named Tunnel</span>
           </div>
           <div class="mode-desc">Use your existing Cloudflare domain (e.g. <code>mcp.yourdomain.com</code>).</div>
-          <div class="inputs">
-            <input id="namedHost" type="text" placeholder="mcp.yourdomain.com" autocomplete="off">
+          <div class="mode-body">
+            <div class="inputs">
+              <div><span class="input-lbl">Cloudflare Domain Hostname</span><input id="namedHost" type="text" placeholder="mcp.yourdomain.com" autocomplete="off"></div>
+            </div>
+            <button class="primary sm" onclick="saveMode('named')">Save &amp; Connect Domain</button>
           </div>
-          <button class="primary sm" onclick="saveMode('named')">Save &amp; Connect</button>
         </div>
       </div>
     </section>
@@ -777,7 +792,14 @@ const CSRF = document.querySelector('meta[name="helix-csrf"]').content;
 let latestState = null;
 let tokenShown = false;
 let revealedToken = "";
-let inputsSeeded = false;
+let expandedMode = "";
+document.querySelectorAll(".mode-card").forEach(card => {
+  card.addEventListener("click", (ev) => {
+    if (ev.target.tagName === "INPUT" || ev.target.tagName === "BUTTON") return;
+    expandedMode = card.dataset.mode;
+    document.querySelectorAll(".mode-card").forEach(c => c.classList.toggle("expanded", c.dataset.mode === expandedMode));
+  });
+});
 
 function toast(msg) {
   const el = document.getElementById("toast");
@@ -819,12 +841,14 @@ function renderState(s) {
     document.getElementById("tokenVal").textContent = s.master_token_preview || "hx_••••••••";
   }
 
+  if (!expandedMode) expandedMode = s.tunnel_mode || "relay";
   document.querySelectorAll(".mode-card").forEach(card => {
     card.classList.toggle("active", card.dataset.mode === s.tunnel_mode);
+    card.classList.toggle("expanded", card.dataset.mode === expandedMode);
   });
 
-  if (!inputsSeeded) {
-    inputsSeeded = true;
+  if (!window.__inputsSeeded) {
+    window.__inputsSeeded = true;
     document.getElementById("relayHandle").value = s.relay_handle || "";
     document.getElementById("relayURL").value = s.relay_url || "";
     document.getElementById("cwHandle").value = s.relay_handle || "";

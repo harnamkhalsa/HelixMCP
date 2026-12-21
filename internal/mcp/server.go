@@ -530,12 +530,24 @@ func (s *Server) dispatchTool(ctx context.Context, clientLabel, lockedSlug, name
 	return string(b), false
 }
 
-// toolSchemas returns Gemini-compatible JSON Schemas (explicit object/properties/required, NO anyOf/oneOf).
+func mcpAnnotations(title string, readOnly, destructive, idempotent bool) map[string]any {
+	return map[string]any{
+		"title":           title,
+		"readOnlyHint":    readOnly,
+		"destructiveHint": destructive,
+		"idempotentHint":  idempotent,
+		"openWorldHint":   false,
+	}
+}
+
+// toolSchemas returns Universal MCP JSON Schemas (explicit object/properties/required, NO anyOf/oneOf)
+// with MCP 2025-03-26 readOnlyHint/destructiveHint annotations for 1-click "Always Allow" in ChatGPT, Claude & Gemini.
 func toolSchemas() []map[string]any {
 	return []map[string]any{
 		{
 			"name":        "list_projects",
-			"description": "List all whitelisted local project directories exposed by HelixMCP, including which project and file tab are currently open in Visual Studio Code.",
+			"description": "List all whitelisted local project directories exposed by HelixMCP, including which project and file tab are currently open in VS Code / Cursor.",
+			"annotations": mcpAnnotations("List Projects", true, false, true),
 			"inputSchema": map[string]any{
 				"type":                 "object",
 				"properties":           map[string]any{},
@@ -545,7 +557,8 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "get_active_editor",
-			"description": "Detect the project folder and editor file tabs currently open in Visual Studio Code (read-only local inspection, zero VS Code extension).",
+			"description": "Detect the project folder and editor file tabs currently open in VS Code, Cursor, Windsurf, or Antigravity (read-only local inspection, zero IDE extension).",
+			"annotations": mcpAnnotations("Get Active Editor", true, false, true),
 			"inputSchema": map[string]any{
 				"type":                 "object",
 				"properties":           map[string]any{},
@@ -556,6 +569,7 @@ func toolSchemas() []map[string]any {
 		{
 			"name":        "get_workspace_info",
 			"description": "Return workspace metadata, git status presence, command mode, and top-level entries.",
+			"annotations": mcpAnnotations("Get Workspace Info", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -568,6 +582,7 @@ func toolSchemas() []map[string]any {
 		{
 			"name":        "list_directory",
 			"description": "List files and directories inside a whitelisted project (sensitive files hidden).",
+			"annotations": mcpAnnotations("List Directory", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -582,6 +597,7 @@ func toolSchemas() []map[string]any {
 		{
 			"name":        "search_files",
 			"description": "Search text or regex across non-binary, non-sensitive files in a whitelisted project.",
+			"annotations": mcpAnnotations("Search Files", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -600,6 +616,7 @@ func toolSchemas() []map[string]any {
 		{
 			"name":        "read_file",
 			"description": "Read a text file inside a whitelisted project with optional 1-indexed line range.",
+			"annotations": mcpAnnotations("Read File", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -615,6 +632,7 @@ func toolSchemas() []map[string]any {
 		{
 			"name":        "write_file",
 			"description": "Write or create a file inside a whitelisted project (saves an automatic undo backup).",
+			"annotations": mcpAnnotations("Write File", false, true, true),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -629,6 +647,7 @@ func toolSchemas() []map[string]any {
 		{
 			"name":        "edit_file",
 			"description": "Replace exact text in a file inside a whitelisted project (saves an automatic undo backup).",
+			"annotations": mcpAnnotations("Edit File", false, true, false),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -645,6 +664,7 @@ func toolSchemas() []map[string]any {
 		{
 			"name":        "delete_file",
 			"description": "Delete a regular file inside a whitelisted project (saves an automatic undo backup).",
+			"annotations": mcpAnnotations("Delete File", false, true, false),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -658,6 +678,7 @@ func toolSchemas() []map[string]any {
 		{
 			"name":        "undo_last_edit",
 			"description": "Revert the most recent write_file, edit_file, or delete_file change from the backup stack.",
+			"annotations": mcpAnnotations("Undo Last Edit", false, true, false),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -670,6 +691,7 @@ func toolSchemas() []map[string]any {
 		{
 			"name":        "git_status",
 			"description": "Run 'git status --short --branch' in a whitelisted project.",
+			"annotations": mcpAnnotations("Git Status", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -682,6 +704,7 @@ func toolSchemas() []map[string]any {
 		{
 			"name":        "git_diff",
 			"description": "Run 'git diff' in a whitelisted project with sensitive files excluded and redacted.",
+			"annotations": mcpAnnotations("Git Diff", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -697,6 +720,7 @@ func toolSchemas() []map[string]any {
 		{
 			"name":        "git_log",
 			"description": "Show recent git commit log entries with --stat in a whitelisted project.",
+			"annotations": mcpAnnotations("Git Log", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -711,6 +735,7 @@ func toolSchemas() []map[string]any {
 		{
 			"name":        "run_command",
 			"description": "Run an allowlisted verification or build command directly inside a whitelisted project (no shell chaining in safe mode).",
+			"annotations": mcpAnnotations("Run Command", false, true, false),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{

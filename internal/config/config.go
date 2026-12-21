@@ -18,11 +18,11 @@ import (
 )
 
 const (
-	Version            = "2.0.1"
+	Version            = "2.0.2"
 	DefaultPort        = 39400
 	DefaultTunnelName  = "helix-mcp"
 	DefaultCmdMode     = "safe"
-	DefaultTunnelMode  = "quick"
+	DefaultTunnelMode  = "relay"
 	DefaultRelayURL    = "https://helixmcp-relay.harnamkhalsa.workers.dev"
 	DefaultStateSubdir = ".helix-mcp"
 	MaxOAuthClients    = 20

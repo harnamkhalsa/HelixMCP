@@ -30,27 +30,27 @@ type wsStorageCandidate struct {
 }
 
 func vscodeUserDirs(home string) []string {
+	ideNames := []string{"Code", "Cursor", "Windsurf", "Antigravity", "VSCodium"}
+	out := make([]string, 0, len(ideNames))
 	switch runtime.GOOS {
 	case "darwin":
-		return []string{
-			filepath.Join(home, "Library", "Application Support", "Code", "User"),
-			filepath.Join(home, "Library", "Application Support", "Antigravity", "User"),
+		for _, n := range ideNames {
+			out = append(out, filepath.Join(home, "Library", "Application Support", n, "User"))
 		}
 	case "windows":
 		base := strings.TrimSpace(os.Getenv("APPDATA"))
 		if base == "" {
 			base = filepath.Join(home, "AppData", "Roaming")
 		}
-		return []string{
-			filepath.Join(base, "Code", "User"),
-			filepath.Join(base, "Antigravity", "User"),
+		for _, n := range ideNames {
+			out = append(out, filepath.Join(base, n, "User"))
 		}
 	default:
-		return []string{
-			filepath.Join(home, ".config", "Code", "User"),
-			filepath.Join(home, ".config", "Antigravity", "User"),
+		for _, n := range ideNames {
+			out = append(out, filepath.Join(home, ".config", n, "User"))
 		}
 	}
+	return out
 }
 
 func vscodeStoragePaths(home string) []string {
@@ -72,6 +72,40 @@ func vscodeWorkspaceStorageRoots(home string) []string {
 }
 
 func isSafeHomeProjectDir(homeReal, real string) bool {
+	// On Windows, developers frequently store projects on secondary drives (e.g. D:\Projects\App).
+	if runtime.GOOS == "windows" {
+		vol := strings.ToLower(filepath.VolumeName(real))
+		clean := filepath.Clean(real)
+		if vol == "" || clean == vol+`\` {
+			return false // reject bare drive roots like C:\ or D:\
+		}
+		low := strings.ToLower(filepath.ToSlash(clean))
+		for _, sysPrefix := range []string{"c:/windows", "c:/program files", "c:/programdata"} {
+			if low == sysPrefix || strings.HasPrefix(low, sysPrefix+"/") {
+				return false
+			}
+		}
+		if strings.EqualFold(vol, filepath.VolumeName(homeReal)) {
+			rel, err := filepath.Rel(homeReal, clean)
+			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return false
+			}
+			for _, seg := range strings.Split(rel, string(filepath.Separator)) {
+				if strings.HasPrefix(seg, ".") {
+					return false
+				}
+			}
+			return true
+		}
+		trimmed := strings.TrimPrefix(clean, filepath.VolumeName(clean)+string(filepath.Separator))
+		for _, seg := range strings.Split(trimmed, string(filepath.Separator)) {
+			if strings.HasPrefix(seg, ".") {
+				return false
+			}
+		}
+		return true
+	}
+
 	rel, err := filepath.Rel(homeReal, real)
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return false

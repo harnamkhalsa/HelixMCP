@@ -1,6 +1,14 @@
-# HelixMCP v2.0
+![HelixMCP v2.0.2 — Connect Local Codebases to Gemini, ChatGPT & Claude in 10 Seconds](docs/og-card.png)
 
-**Self-owned, zero-dependency Pure Go Universal MCP bridge** connecting local codebases to **Claude**, **ChatGPT**, **Google Gemini**, **Cursor**, **VS Code**, and **CLI AI agents** in 10 seconds — with ~11 MB RAM usage, automatic VS Code active tab sync, a hard `.env`/keystore firewall, 30-step undo snapshots, and 5 free tunnel modes.
+# HelixMCP v2.0.2
+
+**Free, open-source, zero-dependency Pure-Go local MCP server (~11 MB RAM)** connecting local codebases to **Google Gemini**, **ChatGPT**, **Claude**, **Cursor**, **VS Code**, and **CLI AI agents** in 10 seconds — with automatic active tab sync, a hard `.env`/keystore firewall, 30-step undo backups, and 5 free tunnel modes.
+
+[![Latest Release](https://img.shields.io/github/v/release/harnamkhalsa/HelixMCP?color=10b981&label=release)](https://github.com/harnamkhalsa/HelixMCP/releases/latest)
+[![Go 1.27](https://img.shields.io/badge/Go-1.27%20Pure%20Stdlib-00ADD8?logo=go&logoColor=white)](go.mod)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20npm%20%7C%200%20Go-10b981)](#why-helixmcp)
+[![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-3b82f6)](LICENSE)
+[![Official Website](https://img.shields.io/badge/website-harnamkhalsa.github.io%2FHelixMCP-0ea5e9)](https://harnamkhalsa.github.io/HelixMCP/)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/harnamkhalsa/HelixMCP/tree/main/cloudflare-worker)
 
@@ -8,7 +16,7 @@
 
 ## Why HelixMCP?
 
-| Feature | HelixMCP v2.0 | Typical IDE Extensions / Node Bridges |
+| Feature | HelixMCP v2.0.2 | Typical IDE Extensions / Node Bridges |
 | :--- | :--- | :--- |
 | **Dependencies** | **0 npm / 0 third-party Go packages** (Pure Go 1.27 stdlib) | Hundreds of transitive npm packages |
 | **Memory Footprint** | **~11 MB RAM** single static binary | 250–600 MB Node/Electron overhead |
@@ -33,36 +41,118 @@
 
 ---
 
-## Quickstart (Windows, macOS & Linux)
+## OS-by-OS Zero-Friction Install Guide
 
-Download the static binary for your platform from **GitHub Releases** (`SHA256SUMS.txt` included):
+Download the static binary for your OS from **[GitHub Releases](https://github.com/harnamkhalsa/HelixMCP/releases/latest)** (every release includes `SHA256SUMS.txt`):
 
-- **Windows x64:** `helix-mcp-windows-amd64.exe`
-- **macOS Apple Silicon (M1–M4):** `helix-mcp-darwin-arm64`
-- **macOS Intel:** `helix-mcp-darwin-amd64`
-- **Linux x64:** `helix-mcp-linux-amd64`
-- **Linux ARM64:** `helix-mcp-linux-arm64`
+| Platform | Binary |
+| :--- | :--- |
+| **Windows x64** | [`helix-mcp-windows-amd64.exe`](https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-windows-amd64.exe) |
+| **macOS Apple Silicon (M1–M4)** | [`helix-mcp-darwin-arm64`](https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-darwin-arm64) |
+| **macOS Intel (x86_64)** | [`helix-mcp-darwin-amd64`](https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-darwin-amd64) |
+| **Linux x64** | [`helix-mcp-linux-amd64`](https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-linux-amd64) |
+| **Linux ARM64** | [`helix-mcp-linux-arm64`](https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-linux-arm64) |
 
-### Windows (PowerShell)
+### Windows (PowerShell or Double-Click `.exe`)
+
+- Double-click `helix-mcp-windows-amd64.exe` (or launch from PowerShell below).
+- **First-run SmartScreen tip:** Because this is an unsigned open-source binary, if Windows shows *"Windows protected your PC"*, verify the hash against `SHA256SUMS.txt` and click **More info → Run anyway**.
 
 ```powershell
+# Optional SHA-256 verification
+Get-FileHash .\helix-mcp-windows-amd64.exe -Algorithm SHA256
+
 .\helix-mcp-windows-amd64.exe init --allow C:\path\to\your-project
 .\helix-mcp-windows-amd64.exe serve
 ```
 
-### macOS & Linux
+### macOS (Apple Silicon & Intel)
+
+- **First-run Gatekeeper tip:** Clear the browser quarantine attribute once before running.
 
 ```bash
-chmod +x helix-mcp-darwin-arm64   # or helix-mcp-linux-amd64
+# Replace arm64 with amd64 on Intel Macs
+chmod +x ./helix-mcp-darwin-arm64
+xattr -d com.apple.quarantine ./helix-mcp-darwin-arm64
+
 ./helix-mcp-darwin-arm64 init --allow /path/to/your-project
 ./helix-mcp-darwin-arm64 serve
 ```
 
-1. Open the local dashboard at `http://127.0.0.1:39400` (loopback-only, unreachable from the internet).
-2. Choose your handle or tunnel mode, then copy your **MCP Endpoint URL** and **`hx_...` Master Token**.
-3. Paste them into **Google Gemini Developer Mode** (`gemini.google.com/devmode`), **Claude**, or **ChatGPT** (OAuth 2.1 + PKCE `S256` auto-discovery is built in).
+### Linux (x64 & ARM64 + Optional systemd User Service)
 
-### Common CLI Commands
+```bash
+# Replace amd64 with arm64 on ARM64 Linux
+chmod +x ./helix-mcp-linux-amd64
+./helix-mcp-linux-amd64 init --allow /path/to/your-project
+./helix-mcp-linux-amd64 serve
+```
+
+To keep HelixMCP running automatically on login, install the bundled user unit [`scripts/helix-mcp.service`](scripts/helix-mcp.service):
+
+```bash
+install -Dm755 ./helix-mcp-linux-amd64 ~/.local/bin/helix-mcp
+install -Dm644 ./scripts/helix-mcp.service ~/.config/systemd/user/helix-mcp.service
+systemctl --user daemon-reload
+systemctl --user enable --now helix-mcp.service
+```
+
+After startup, open your loopback-only dashboard at **`http://127.0.0.1:39400`** to claim a handle (or switch tunnel modes) and copy your **MCP Endpoint URL** and **`hx_...` Master Token**.
+
+---
+
+## Client-by-Client Connection Guide
+
+### 1. Google Gemini Web (`gemini.google.com/devmode`)
+1. Open **`https://gemini.google.com/devmode`**.
+2. Click **`+ Create new`**.
+3. Paste your **MCP Endpoint URL** (e.g. `https://helixmcp-relay.harnamkhalsa.workers.dev/u/yourname/mcp`).
+4. **Leave Client ID and Client Secret blank** (OAuth 2.1 + PKCE `S256` auto-discovers).
+5. Click **Connect account**, then paste your **Master Token (`hx_...`)** on the authorization prompt.
+6. Type **`@HelixMCP`** in Gemini chat to read, search, edit, diff, undo, or run allowlisted tests on local code.
+
+### 2. ChatGPT Web (`chatgpt.com`)
+1. Open **`chatgpt.com` → Settings → Connectors**.
+2. Click **Create Custom Connector**.
+3. Paste your **MCP Endpoint URL** from `http://127.0.0.1:39400`.
+4. OAuth 2.1 + PKCE auto-discovers — authorize with your **Master Token (`hx_...`)**.
+5. Enable the connector in chat to inspect files, apply edits, and check `git_diff` / `git_status`.
+
+### 3. Claude Web (`claude.ai`)
+1. Open **`claude.ai` → Settings → Integrations**.
+2. Click **Add Custom Integration**.
+3. Paste your **MCP Endpoint URL** from `http://127.0.0.1:39400`.
+4. Authorize with your **Master Token (`hx_...`)** via the built-in OAuth flow.
+
+### 4. Cursor & VS Code
+1. Open `http://127.0.0.1:39400` and click **`Copy CLI / Cursor JSON`**.
+2. Paste into `~/.cursor/mcp.json` (Cursor) or `.vscode/mcp.json` / `settings.json` (VS Code):
+
+```json
+{
+  "mcpServers": {
+    "helixmcp": {
+      "url": "http://127.0.0.1:39400/mcp",
+      "headers": {
+        "Authorization": "Bearer hx_YOUR_TOKEN"
+      }
+    }
+  }
+}
+```
+
+### 5. Claude Code & Gemini CLI
+- **Claude Code:**
+  ```bash
+  claude mcp add --transport http helixmcp \
+    http://127.0.0.1:39400/mcp \
+    --header "Authorization: Bearer hx_YOUR_TOKEN"
+  ```
+- **Gemini CLI:** Paste the JSON block from **`Copy CLI / Cursor JSON`** into your Gemini CLI MCP settings (`mcpServers`).
+
+---
+
+## Common CLI Commands
 
 ```text
 helix-mcp init [--allow <path>]...
@@ -81,7 +171,7 @@ helix-mcp version
 
 ## 14 MCP Tools Reference
 
-All schemas are strictly typed for Google Gemini Developer Mode, Claude, and ChatGPT (no `anyOf`/`oneOf` schema ambiguity):
+All schemas are strictly typed for Google Gemini Developer Mode, ChatGPT, Claude, Cursor, VS Code, and CLI (no `anyOf`/`oneOf` schema ambiguity):
 
 | Tool | Description |
 | :--- | :--- |
@@ -105,12 +195,14 @@ All schemas are strictly typed for Google Gemini Developer Mode, Claude, and Cha
 ## Security Model
 
 1. **Symlink-Safe Realpath Jail:** Every file path is resolved via `filepath.EvalSymlinks` and verified to stay strictly inside a whitelisted project root.
-2. **Hard Sensitive-File Firewall:** `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `~/.ssh/*`, `.git/config`, and credential files are blocked from reads, writes, searches, and listings.
+2. **Hard Sensitive-File Firewall:** `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `export_presets.cfg`, `~/.ssh/*`, `~/.aws/*`, `.git/config`, and credential files are blocked from reads, writes, searches, and listings.
 3. **Secret Redaction & No Query Tokens:** Command output and errors scrub leaked Bearer tokens, AWS keys, and private keys; tokens in URL query parameters are rejected (`Authorization: Bearer` header only).
 4. **30-Step Atomic Undo Backup:** Every `write_file`, `edit_file`, and `delete_file` operation captures a snapshot under `~/.helix-mcp/backups/` (or `%USERPROFILE%\.helix-mcp\backups\`) before touching disk.
 5. **OAuth 2.1 + PKCE (`S256`):** Supports RFC 9728 Protected Resource Metadata, RFC 8414 Authorization Server Metadata, Dynamic Client Registration, and prefix-aware relay paths (`/u/<handle>/...`).
-6. **Loopback-Only Dashboard Firewall:** The local Web UI (`127.0.0.1`) rejects any request arriving with `Cf-Ray`, `X-Forwarded-For`, or `X-Helix-Relay` headers, and enforces per-boot CSRF tokens + `Sec-Fetch-Site: same-origin`.
+6. **Loopback-Only Dashboard Firewall:** The local Web UI (`127.0.0.1`) rejects any request arriving with `Cf-Ray`, `X-Forwarded-For`, `X-Forwarded-Host`, or `X-Helix-Relay` headers, and enforces per-boot CSRF tokens + `Sec-Fetch-Site: same-origin`.
 7. **Zero-Storage Cloud Relay:** The Cloudflare Worker relay never stores user source code, file contents, or `hx_...` Master Tokens — only a SHA-256 hash of each handle's relay secret in Durable Object SQLite (`owner` table) to prevent handle hijacking.
+
+See [SECURITY.md](SECURITY.md) for responsible disclosure instructions.
 
 ---
 
@@ -119,9 +211,9 @@ All schemas are strictly typed for Google Gemini Developer Mode, Claude, and Cha
 Deploy your own private relay on Cloudflare's **Free Plan** in under 60 seconds:
 
 ### Option 1: 1-Click GitHub Integration
-1. Click **Deploy to Cloudflare** at the top of this README, or open **Cloudflare Dashboard -> Workers & Pages -> Create -> Workers -> Import a repository**.
+1. Click **Deploy to Cloudflare** at the top of this README, or open **Cloudflare Dashboard → Workers & Pages → Create → Workers → Import a repository**.
 2. Set **Root directory** to `cloudflare-worker`.
-3. Deploy (`wrangler.toml` uses `new_sqlite_classes = ["TunnelHub"]`, which is 100% compatible with the Cloudflare Workers Free Plan and WebSocket Hibernation API).
+3. Deploy (`wrangler.toml` uses `new_sqlite_classes = ["TunnelHub"]`, 100% compatible with the Free Plan and WebSocket Hibernation API).
 
 ### Option 2: Wrangler CLI
 ```bash
@@ -131,7 +223,7 @@ npx wrangler login
 npm run deploy
 ```
 
-See [cloudflare-worker/README.md](cloudflare-worker/README.md) for detailed instructions and health verification.
+See [cloudflare-worker/README.md](cloudflare-worker/README.md) for full instructions and `/healthz` verification.
 
 ---
 
@@ -153,8 +245,24 @@ CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build -ldflags="-s -w" -trimpath -o b
 
 ---
 
+## Community Roadmap & How to Contribute
+
+Contributions are warmly welcome! Help us make local AI coding fast, safe, and effortless everywhere. Areas open for PRs and community collaboration:
+
+- **Package Managers:** Homebrew formula/tap (`brew install`), Winget manifest, and Scoop bucket for 1-line installs.
+- **Editor Active-Tab Detectors:** Read-only active workspace and tab detection for **JetBrains IDEs** (IntelliJ, GoLand, WebStorm, PyCharm) and **Neovim** (alongside existing VS Code & Antigravity support).
+- **LSP Symbol Bridge:** Optional zero-dependency language-server symbol lookup (`go_to_definition`, `find_references`, diagnostics).
+- **Docker Sandbox Runner:** Isolated container execution option for `run_command`.
+- **MCP Registry Integrations:** Official listings and metadata manifests across public MCP directories and client marketplaces.
+
+Read **[CONTRIBUTING.md](CONTRIBUTING.md)** for the full fork → test → PR walkthrough, architecture map, and beginner-friendly `good first issue` ideas.
+
+---
+
 ## License & Attribution
 
-Licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE).
+- **Website & Client Guides:** [https://harnamkhalsa.github.io/HelixMCP/](https://harnamkhalsa.github.io/HelixMCP/)
+- **LLM Context Index:** [https://harnamkhalsa.github.io/HelixMCP/llms.txt](https://harnamkhalsa.github.io/HelixMCP/llms.txt)
+- **License:** **Apache License, Version 2.0** — see [LICENSE](LICENSE).
 
 Developed by **HelixMCP Contributors**.

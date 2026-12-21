@@ -1,0 +1,89 @@
+# HelixMCP
+
+> Free, open-source, zero-dependency Pure-Go local MCP (Model Context Protocol) server (~11 MB RAM) that connects local codebases to Google Gemini, ChatGPT, Claude, Cursor, VS Code, and CLI AI agents in 10 seconds.
+
+- **Official Website:** https://harnamkhalsa.github.io/HelixMCP/
+- **GitHub Repository:** https://github.com/harnamkhalsa/HelixMCP
+- **Latest Release:** https://github.com/harnamkhalsa/HelixMCP/releases/latest
+- **Version:** v2.0.2
+- **License:** Apache-2.0
+- **Runtime:** Pure Go 1.27 standard library (`CGO_ENABLED=0`, 0 npm packages, 0 third-party Go modules)
+- **Memory Footprint:** ~11 MB idle RAM single static binary
+
+## Why Developers Use HelixMCP
+
+Developers use HelixMCP to read, search, edit, diff, undo, and test local project files directly from web-based AI chats (**Google Gemini Developer Mode**, **ChatGPT Connectors**, **Claude Integrations**) and desktop/terminal agents (**Cursor**, **VS Code**, **Claude Code**, **Gemini CLI**) without installing IDE extensions, Node.js, Python virtual environments, or paying for ngrok tunnels.
+
+- Works standalone or alongside VS Code / Antigravity with automatic read-only active folder and open-tab detection (`get_active_editor`).
+- Built-in OAuth 2.1 + PKCE (`S256`) with RFC 9728 Protected Resource Metadata, RFC 8414 Authorization Server Metadata, and Dynamic Client Registration.
+- Local control dashboard bound strictly to loopback (`http://127.0.0.1:39400`).
+
+## 5 Free Connection Modes
+
+1. **Helix Cloud Relay (Default, Free, Zero Login):** Pick any handle in the dashboard to get a permanent, reboot-safe HTTPS endpoint (`https://helixmcp-relay.harnamkhalsa.workers.dev/u/<handle>/mcp`). Handle ownership is locked to your machine via a SHA-256 secret hash.
+2. **Self-Hosted Private Cloudflare Worker (Free Plan):** 1-click deploy from `cloudflare-worker/` using Durable Object SQLite (`new_sqlite_classes`) and WebSocket Hibernation (`0 ms` idle CPU, zero source storage). Example: `https://helixmcp-relay.<subdomain>.workers.dev/u/<handle>/mcp`.
+3. **GitHub Dev Tunnels (Free, Permanent):** Uses Microsoft/GitHub `devtunnel` tied to your GitHub account for reboot-safe HTTPS endpoints (`https://<id>-39400.<region>.devtunnels.ms/mcp`).
+4. **Cloudflare Quick Tunnel (Free, Ephemeral):** Auto-downloads SHA-256 verified `cloudflared` for instant zero-account sessions (`https://<random>.trycloudflare.com/mcp`).
+5. **Custom Cloudflare Domain (Free, Permanent):** Routes your own hostname via Cloudflare Named Tunnel (`https://mcp.yourdomain.com/mcp`).
+
+## 14 MCP Tools
+
+All tool JSON Schemas avoid `anyOf`/`oneOf` ambiguity for reliable execution across Gemini, ChatGPT, Claude, Cursor, VS Code, and CLI clients.
+
+- **Read-Only Discovery & Inspection (9 tools):**
+  - `list_projects` — Lists all whitelisted project roots and active VS Code workspace metadata.
+  - `get_active_editor` — Detects the active VS Code or Antigravity folder and open editor tabs (zero extension required).
+  - `get_workspace_info` — Returns project metadata, git repository status, command mode, and top-level directory entries.
+  - `list_directory` — Lists files and subdirectories inside a whitelisted project (sensitive files excluded).
+  - `search_files` — Searches text or regex across project files while skipping `.git`, `node_modules`, build outputs, and secrets.
+  - `read_file` — Reads UTF-8 project files (up to 1 MB) with optional `start_line` / `end_line` slicing.
+  - `git_status` — Shows branch name and working-tree status for a whitelisted repository.
+  - `git_diff` — Returns staged or unstaged git diffs with automatic secret redaction.
+  - `git_log` — Displays recent commit history without exposing shell execution.
+- **Guarded Write, Undo & Command Execution (5 tools):**
+  - `write_file` — Creates or overwrites a jailed file (up to 4 MB) after capturing an atomic undo snapshot.
+  - `edit_file` — Performs targeted search-and-replace edits on a jailed file with automatic pre-edit backup.
+  - `delete_file` — Deletes a jailed file safely only after recording a recoverable undo snapshot.
+  - `undo_last_edit` — Restores modified or deleted files from the 30-step atomic LIFO backup stack.
+  - `run_command` — Executes allowlisted build and test commands with timeouts and secret redaction (`safe`, `dev`, or `off` mode).
+
+## Security Architecture
+
+- **Zero External Supply-Chain Dependencies:** 100% Pure Go 1.27 stdlib binary; zero npm packages and zero third-party Go modules.
+- **Symlink-Safe Realpath Jail:** Every path is resolved via `filepath.EvalSymlinks` and forced to remain inside explicitly allowed workspace directories.
+- **Hard Secret Firewall:** Blocks `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `export_presets.cfg`, `~/.ssh/*`, `~/.aws/*`, `.git/config`, and credential files from reads, writes, edits, searches, and listings.
+- **Secret Redaction & Header-Only Auth:** Redacts leaked tokens, AWS keys, and private keys from command output and diffs; rejects Bearer tokens in URL query strings.
+- **30-Step Atomic Undo Backups:** Captures pre-edit snapshots (up to 4 MB per file) under `~/.helix-mcp/backups/` (or `%USERPROFILE%\.helix-mcp\backups\`) before every `write_file`, `edit_file`, or `delete_file`.
+- **Loopback-Only Dashboard:** Control UI on `http://127.0.0.1:39400` rejects proxied/relayed requests carrying `Cf-Ray`, `X-Forwarded-For`, `X-Forwarded-Host`, or `X-Helix-Relay` (`403 LOOPBACK_ONLY`) and enforces per-boot CSRF protection and `Sec-Fetch-Site: same-origin`.
+- **Zero-Storage Relay Worker:** Never stores user source code, file edits, or `hx_...` Master Tokens — only a SHA-256 hash of each handle's relay ownership secret in Durable Object SQLite.
+- **Audit Logging:** Records tool operations locally in `audit.jsonl`.
+
+## Downloads (v2.0.2 Static Binaries)
+
+Verify every binary against `SHA256SUMS.txt`.
+
+- **Windows x64 (.exe):** https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-windows-amd64.exe
+- **macOS Apple Silicon (M1–M4):** https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-darwin-arm64
+- **macOS Intel (x86_64):** https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-darwin-amd64
+- **Linux x64:** https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-linux-amd64
+- **Linux ARM64:** https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-linux-arm64
+- **Checksums:** https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/SHA256SUMS.txt
+
+## Quickstart & Client Setup
+
+1. Initialize and start:
+   - Linux/macOS: `chmod +x helix-mcp-* && ./helix-mcp-* init --allow /path/to/project && ./helix-mcp-* serve` (macOS Gatekeeper: run `xattr -d com.apple.quarantine ./helix-mcp-darwin-*` if prompted).
+   - Windows PowerShell: `.\helix-mcp-windows-amd64.exe init --allow C:\path\to\project` then `.\helix-mcp-windows-amd64.exe serve` (SmartScreen: click More info -> Run anyway).
+2. Open `http://127.0.0.1:39400` and copy your MCP Endpoint URL and `hx_...` Master Token.
+3. Connect any client:
+   - **Google Gemini Web:** `https://gemini.google.com/devmode` -> `+ Create new` -> paste MCP Endpoint URL -> leave Client ID/Secret blank -> Connect account -> paste `hx_...` token -> use `@HelixMCP` in chat.
+   - **ChatGPT Web:** `chatgpt.com` -> Settings -> Connectors -> Create Custom Connector -> paste MCP Endpoint URL -> authorize with `hx_...` token via OAuth 2.1.
+   - **Claude Web:** `claude.ai` -> Settings -> Integrations -> Add Custom Integration -> paste MCP Endpoint URL -> authorize with `hx_...` token.
+   - **Cursor / VS Code / Claude Code / Gemini CLI:** Click `Copy CLI / Cursor JSON` on `http://127.0.0.1:39400` and paste into `mcp.json` or `settings.json`.
+
+## Community & Contributing
+
+- **Contributing Guide:** https://github.com/harnamkhalsa/HelixMCP/blob/main/CONTRIBUTING.md
+- **Security Policy:** https://github.com/harnamkhalsa/HelixMCP/blob/main/SECURITY.md
+- **Self-Host Relay Guide:** https://github.com/harnamkhalsa/HelixMCP/blob/main/cloudflare-worker/README.md
+- **Issues & Feature Requests:** https://github.com/harnamkhalsa/HelixMCP/issues

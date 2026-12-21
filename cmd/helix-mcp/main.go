@@ -31,15 +31,9 @@ func main() {
 		fatalf("init state dir: %v", err)
 	}
 
-	// No arguments (e.g. double-clicking helix-mcp.exe): auto-init, open browser, and serve.
+	// No arguments (e.g. double-clicking helix-mcp.exe): if already running, smoothly reopen dashboard; otherwise auto-init, serve, and open browser.
 	if len(os.Args) < 2 {
-		if !store.IsInitialized() {
-			if _, _, ierr := store.Init(nil); ierr != nil {
-				fatalf("auto-init: %v", ierr)
-			}
-			_, _ = store.EnsureRelayCreds()
-		}
-		if err := cmdServe(store, []string{"--open"}); err != nil {
+		if err := cmdUI(store, nil); err != nil {
 			fatalf("%v", err)
 		}
 		return
@@ -84,7 +78,7 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Print(`HelixMCP v2.0 — Self-Owned Pure-Go MCP Bridge for Google Gemini Developer Mode
+	fmt.Printf(`HelixMCP v%s — Universal Pure-Go Local MCP Bridge (Claude, ChatGPT, Gemini, Cursor & CLI)
 
 Usage:
   helix-mcp                      Auto-init, launch server, and open Local Web Dashboard
@@ -99,7 +93,7 @@ Usage:
   helix-mcp setup-domain <hostname> [tunnel-name]
   helix-mcp status
   helix-mcp version
-`)
+`, config.Version)
 }
 
 func fatalf(format string, args ...any) {
