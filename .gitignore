@@ -1,0 +1,32 @@
+# Compiled binaries & release artifacts
+bin/
+dist/
+/helix-mcp
+/helix-mcp.exe
+*.exe
+*.out
+*.test
+
+# Local HelixMCP runtime state & credentials
+.helix-mcp/
+
+# Cloudflare Worker build & local dev artifacts
+cloudflare-worker/node_modules/
+cloudflare-worker/.wrangler/
+cloudflare-worker/dist/
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.log

@@ -1,0 +1,12 @@
+name = "helixmcp-relay"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[durable_objects]
+bindings = [
+  { name = "TUNNEL_HUB", class_name = "TunnelHub" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TunnelHub"]

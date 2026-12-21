@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HelixMCP — Pure-Go Local MCP Bridge for Google Gemini, Claude &amp; ChatGPT</title>
+  <meta name="description" content="Zero-dependency Pure Go MCP bridge (~11 MB RAM) connecting your local codebases to Google Gemini Developer Mode, Claude, and ChatGPT with auto VS Code tab sync, hard .env firewall, 30-step undo backups, and 5 free tunnel modes.">
+  <meta name="theme-color" content="#0b1117">
+  <meta property="og:title" content="HelixMCP — Pure-Go Local MCP Bridge">
+  <meta property="og:description" content="Connect local codebases to Google Gemini, Claude &amp; ChatGPT in 10 seconds. 0 npm dependencies, ~11 MB RAM, hard .env firewall, 5 free tunnel modes, 1-click Cloudflare Worker relay.">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="HelixMCP — Pure-Go Local MCP Bridge">
+  <meta name="twitter:description" content="Zero-dependency Pure Go MCP server with 5 free tunnel modes, VS Code active tab sync, and strict .env/keystore firewall.">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('helixmcp-theme');
+        var theme = saved === 'light' || saved === 'dark'
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.dataset.theme = theme;
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    })();
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "HelixMCP",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Windows, macOS, Linux",
+    "softwareVersion": "2.0.0",
+    "license": "https://www.apache.org/licenses/LICENSE-2.0",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "author": {
+      "@type": "Organization",
+      "name": "HelixMCP Contributors"
+    },
+    "description": "Self-owned Pure-Go MCP bridge for Google Gemini Developer Mode, Claude, and ChatGPT featuring OAuth 2.1 PKCE, VS Code active tab sync, hard .env/keystore firewall, 30-step undo backups, and 5 free tunnel modes."
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #0b1117;
+      --bg-elevated: #111923;
+      --bg-card: #151f2b;
+      --bg-code: #0d141c;
+      --border: #233142;
+      --border-strong: #32465e;
+      --text: #eef4fa;
+      --text-muted: #9eb0c4;
+      --accent: #10b981;
+      --accent-strong: #059669;
+      --accent-soft: rgba(16, 185, 129, 0.14);
+      --cyan: #38bdf8;
+      --cyan-soft: rgba(56, 189, 248, 0.12);
+      --amber: #f59e0b;
+      --danger: #f43f5e;
+      --shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+      --radius: 14px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    html[data-theme="light"] {
+      --bg: #f6f8fb;
+      --bg-elevated: #ffffff;
+      --bg-card: #ffffff;
+      --bg-code: #0f172a;
+      --border: #dce3ec;
+      --border-strong: #bac7d8;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --accent: #059669;
+      --accent-strong: #047857;
+      --accent-soft: rgba(5, 150, 105, 0.1);
+      --cyan: #0284c7;
+      --cyan-soft: rgba(2, 132, 199, 0.1);
+      --amber: #d97706;
+      --danger: #e11d48;
+      --shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      overflow-x: hidden;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      background: color-mix(in srgb, var(--bg) 86%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 64px;
+      flex-wrap: wrap;
+      padding: 8px 0;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 1.125rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--accent), var(--cyan));
+      display: grid;
+      place-items: center;
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 0.92rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      flex-wrap: wrap;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text);
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 56px 0 36px;
+      background:
+        radial-gradient(640px 300px at 15% 0%, var(--accent-soft), transparent 70%),
+        radial-gradient(620px 320px at 88% 8%, var(--cyan-soft), transparent 70%);
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.84rem;
+      font-weight: 700;
+      margin-bottom: 20px;
+      max-width: 100%;
+    }
+
+    .hero h1 {
+      margin: 0 0 16px;
+      font-size: clamp(1.95rem, 4.4vw, 3.35rem);
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      max-width: 860px;
+    }
+
+    .hero-sub {
+      margin: 0 0 28px;
+      font-size: clamp(1rem, 2vw, 1.18rem);
+      color: var(--text-muted);
+      max-width: 740px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 14px 22px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-strong));
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 1rem;
+      border: none;
+      cursor: pointer;
+      box-shadow: 0 10px 26px rgba(16, 185, 129, 0.25);
+      transition: transform 0.15s ease, filter 0.15s ease;
+      max-width: 100%;
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.06);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 18px;
+      border-radius: 12px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 0.96rem;
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+      max-width: 100%;
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .os-meta {
+      font-size: 0.88rem;
+      color: var(--text-muted);
+      margin-bottom: 28px;
+    }
+
+    .os-meta code {
+      font-family: var(--font-mono);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      color: var(--text);
+    }
+
+    /* Platform Cards Grid */
+    .platform-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: 14px;
+      margin-top: 12px;
+    }
+
+    .platform-card {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 16px;
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .platform-card:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px);
+      box-shadow: var(--shadow);
+    }
+
+    .platform-card.is-detected {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, var(--accent-soft), var(--bg-card));
+    }
+
+    .platform-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .platform-title {
+      font-weight: 700;
+      font-size: 0.96rem;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: var(--accent-soft);
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    .pill-muted {
+      background: var(--cyan-soft);
+      color: var(--cyan);
+    }
+
+    .platform-file {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      word-break: break-all;
+    }
+
+    .platform-dl {
+      margin-top: auto;
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Sections */
+    section {
+      padding: 46px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .section-kicker {
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      font-size: clamp(1.45rem, 3vw, 2.1rem);
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .section-lead {
+      margin: 0 0 26px;
+      color: var(--text-muted);
+      max-width: 720px;
+    }
+
+    /* 3-Step Walkthrough */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 18px;
+    }
+
+    .step-card {
+      min-width: 0;
+      padding: 22px;
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .step-num {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+    }
+
+    .step-card h3 {
+      margin: 0;
+      font-size: 1.08rem;
+    }
+
+    .step-card p {
+      margin: 0;
+      color: var(--text-muted);
+      font-size: 0.94rem;
+    }
+
+    .code-box {
+      margin-top: auto;
+      background: var(--bg-code);
+      color: #e2e8f0;
+      border: 1px solid #263447;
+      border-radius: 10px;
+      padding: 11px 13px;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      overflow-x: auto;
+      white-space: pre;
+      max-width: 100%;
+    }
+
+    /* 5 Tunnel Modes */
+    .modes-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+    }
+
+    .mode-card {
+      min-width: 0;
+      padding: 18px;
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+
+    .mode-card h3 {
+      margin: 8px 0 6px;
+      font-size: 1rem;
+    }
+
+    .mode-card p {
+      margin: 0 0 10px;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+    }
+
+    .mode-url {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--cyan);
+      word-break: break-all;
+    }
+
+    /* Comparison Table */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 560px;
+      text-align: left;
+      font-size: 0.94rem;
+    }
+
+    th, td {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--bg-elevated);
+      font-weight: 700;
+      font-size: 0.86rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .check-yes {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .check-no {
+      color: var(--text-muted);
+    }
+
+    /* Tools Grid */
+    .tools-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+    }
+
+    .tool-chip {
+      min-width: 0;
+      padding: 14px;
+      border-radius: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+
+    .tool-chip code {
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .tool-chip p {
+      margin: 6px 0 0;
+      font-size: 0.86rem;
+      color: var(--text-muted);
+    }
+
+    /* Deploy Worker Card */
+    .deploy-box {
+      padding: 26px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, var(--bg-card), color-mix(in srgb, var(--cyan-soft) 60%, var(--bg-card)));
+      border: 1px solid var(--border-strong);
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+      gap: 24px;
+      align-items: center;
+    }
+
+    .deploy-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .cf-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 20px;
+      border-radius: 12px;
+      background: #f38020;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 0.95rem;
+      box-shadow: 0 10px 24px rgba(243, 128, 32, 0.25);
+      transition: transform 0.15s ease, filter 0.15s ease;
+      max-width: 100%;
+    }
+
+    .cf-btn:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.06);
+    }
+
+    .deploy-steps {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--text-muted);
+      font-size: 0.92rem;
+      display: grid;
+      gap: 8px;
+    }
+
+    .deploy-steps code {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      padding: 2px 6px;
+      border-radius: 6px;
+      color: var(--text);
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 30px 0 42px;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: center;
+    }
+
+    @media (max-width: 780px) {
+      .deploy-box {
+        grid-template-columns: 1fr;
+      }
+      .nav-links {
+        display: none;
+      }
+    }
+
+    @media (max-width: 440px) {
+      .container {
+        padding: 0 14px;
+      }
+      .hero {
+        padding: 36px 0 28px;
+      }
+      .btn-primary, .btn-secondary, .cf-btn {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand" aria-label="HelixMCP Home">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L4 7v10l8 5 8-5V7l-8-5z"/>
+            <path d="M12 22V12"/>
+            <path d="M20 7l-8 5-8-5"/>
+          </svg>
+        </span>
+        <span>HelixMCP</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#downloads">Downloads</a>
+        <a href="#walkthrough">3-Step Setup</a>
+        <a href="#modes">5 Tunnel Modes</a>
+        <a href="#compare">Compare</a>
+        <a href="#tools">14 Tools</a>
+        <a href="#self-host">Cloudflare Relay</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="icon-btn" id="githubNavLink" href="https://github.com/harnamkhalsa/HelixMCP" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.18 1.18a11.03 11.03 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.58.23 2.75.11 3.04.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.67.79.55C20.21 21.39 23.5 17.08 23.5 12 23.5 5.65 18.35.5 12 .5z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <button type="button" class="icon-btn" id="themeToggle" aria-label="Toggle dark or light theme">
+          <span id="themeIcon" aria-hidden="true">☀</span>
+          <span id="themeLabel">Light</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero" style="border-top: none;">
+      <div class="container">
+        <div class="hero-badge">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+            <polyline points="20 6 9 17 4 12"/>
+          </svg>
+          <span>Pure Go 1.27 &bull; ~11 MB RAM &bull; 0 npm Dependencies &bull; Apache-2.0</span>
+        </div>
+
+        <h1>Connect Local Codebases to Google Gemini, Claude &amp; ChatGPT in 10 Seconds</h1>
+        <p class="hero-sub">
+          A self-owned, single-binary MCP server with OAuth 2.1 PKCE, automatic VS Code active tab detection,
+          a hard <code>.env</code>/keystore firewall, 30-step undo snapshots, and 5 free connection modes.
+        </p>
+
+        <div class="cta-row">
+          <a id="primaryDownloadBtn" class="btn-primary" href="https://github.com/harnamkhalsa/HelixMCP/releases/latest" rel="noopener noreferrer">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span id="primaryDownloadLabel">Free Download (Latest Release)</span>
+          </a>
+          <a href="#walkthrough" class="btn-secondary">
+            <span>See 3-Step Setup</span>
+          </a>
+          <a href="#self-host" class="btn-secondary">
+            <span>Deploy Free Relay Worker</span>
+          </a>
+        </div>
+
+        <p class="os-meta" id="detectedOsMeta">
+          Detected OS: <strong id="detectedOsName">Auto-detecting...</strong> &bull; Verify downloads with
+          <a id="checksumLink" href="https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/SHA256SUMS.txt" style="text-decoration: underline;"><code>SHA256SUMS.txt</code></a>
+        </p>
+
+        <div class="platform-grid" id="downloads">
+          <a class="platform-card" data-platform="windows-amd64" href="https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-windows-amd64.exe" rel="noopener noreferrer">
+            <div class="platform-head">
+              <span class="platform-title">Windows x64</span>
+              <span class="pill">.exe</span>
+            </div>
+            <span class="platform-file">helix-mcp-windows-amd64.exe</span>
+            <span class="platform-dl">Download .exe &rarr;</span>
+          </a>
+
+          <a class="platform-card" data-platform="darwin-arm64" href="https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-darwin-arm64" rel="noopener noreferrer">
+            <div class="platform-head">
+              <span class="platform-title">macOS Apple Silicon</span>
+              <span class="pill">M1–M4</span>
+            </div>
+            <span class="platform-file">helix-mcp-darwin-arm64</span>
+            <span class="platform-dl">Download arm64 &rarr;</span>
+          </a>
+
+          <a class="platform-card" data-platform="darwin-amd64" href="https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-darwin-amd64" rel="noopener noreferrer">
+            <div class="platform-head">
+              <span class="platform-title">macOS Intel</span>
+              <span class="pill pill-muted">x86_64</span>
+            </div>
+            <span class="platform-file">helix-mcp-darwin-amd64</span>
+            <span class="platform-dl">Download amd64 &rarr;</span>
+          </a>
+
+          <a class="platform-card" data-platform="linux-amd64" href="https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-linux-amd64" rel="noopener noreferrer">
+            <div class="platform-head">
+              <span class="platform-title">Linux x64</span>
+              <span class="pill">Static</span>
+            </div>
+            <span class="platform-file">helix-mcp-linux-amd64</span>
+            <span class="platform-dl">Download amd64 &rarr;</span>
+          </a>
+
+          <a class="platform-card" data-platform="linux-arm64" href="https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/helix-mcp-linux-arm64" rel="noopener noreferrer">
+            <div class="platform-head">
+              <span class="platform-title">Linux ARM64</span>
+              <span class="pill pill-muted">aarch64</span>
+            </div>
+            <span class="platform-file">helix-mcp-linux-arm64</span>
+            <span class="platform-dl">Download arm64 &rarr;</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section id="walkthrough">
+      <div class="container">
+        <div class="section-kicker">Zero-Struggle Setup</div>
+        <h2>3 Steps From Download to Live AI Coding</h2>
+        <p class="section-lead">No Node.js, no Python virtualenvs, no VS Code extension marketplace install, and no paid ngrok subscriptions.</p>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <div class="step-num">1</div>
+            <h3>Launch HelixMCP</h3>
+            <p>Double-click the binary (or run it in your terminal). It initializes your local config and opens the loopback-only dashboard at <code>http://127.0.0.1:39400</code>.</p>
+            <pre class="code-box">./helix-mcp init --allow /path/to/project
+./helix-mcp serve</pre>
+          </article>
+
+          <article class="step-card">
+            <div class="step-num">2</div>
+            <h3>Copy Permanent URL &amp; Token</h3>
+            <p>Pick a handle (for example <code>dev-handle</code>) or choose any of the 5 free tunnel modes, then copy your permanent MCP endpoint URL and <code>hx_...</code> Bearer token.</p>
+            <pre class="code-box">https://connect.helixmcp.workers.dev/u/yourname/mcp
+Authorization: Bearer hx_xxxxxxxxxxxxxxxx</pre>
+          </article>
+
+          <article class="step-card">
+            <div class="step-num">3</div>
+            <h3>Connect in Google Gemini / Claude / ChatGPT</h3>
+            <p>Paste your MCP URL and token (or let OAuth 2.1 + PKCE pair automatically) in <code>gemini.google.com/devmode</code>, Claude, or ChatGPT Connectors.</p>
+            <pre class="code-box">Client connected &check;
+VS Code active tab synced &check;</pre>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="modes">
+      <div class="container">
+        <div class="section-kicker">5 Free Tunnel Modes</div>
+        <h2>One App, Every Tunnel Option Built In</h2>
+        <p class="section-lead">Switch connection modes anytime from the local dashboard without changing your workspace permissions or OAuth settings.</p>
+
+        <div class="modes-grid">
+          <article class="mode-card">
+            <span class="pill">Mode 1 &bull; Default</span>
+            <h3>Helix Cloud Relay</h3>
+            <p>Zero login required. Pick a handle in the UI; locked permanently to your device via SHA-256 secret hash.</p>
+            <code class="mode-url">https://connect.helixmcp.workers.dev/u/name/mcp</code>
+          </article>
+
+          <article class="mode-card">
+            <span class="pill pill-muted">Mode 2 &bull; Private</span>
+            <h3>Self-Hosted Worker</h3>
+            <p>1-click deploy the included SQLite Durable Object WebSocket Hibernation Worker to your own free Cloudflare account.</p>
+            <code class="mode-url">https://helixmcp-relay.yourname.workers.dev/u/name/mcp</code>
+          </article>
+
+          <article class="mode-card">
+            <span class="pill">Mode 3 &bull; Permanent</span>
+            <h3>GitHub Dev Tunnels</h3>
+            <p>Uses Microsoft/GitHub <code>devtunnel</code> for persistent, reboot-safe HTTPS URLs linked to your GitHub login.</p>
+            <code class="mode-url">https://xxxx-39400.inc1.devtunnels.ms/mcp</code>
+          </article>
+
+          <article class="mode-card">
+            <span class="pill pill-muted">Mode 4 &bull; Guest</span>
+            <h3>Cloudflare Quick Tunnel</h3>
+            <p>Auto-downloads official SHA-256 verified <code>cloudflared</code> for instant zero-account ephemeral HTTPS URLs.</p>
+            <code class="mode-url">https://random-words.trycloudflare.com/mcp</code>
+          </article>
+
+          <article class="mode-card">
+            <span class="pill">Mode 5 &bull; Custom</span>
+            <h3>Custom Cloudflare Domain</h3>
+            <p>Bind your own domain via Cloudflare Named Tunnel for permanent team or personal endpoints.</p>
+            <code class="mode-url">https://mcp.yourdomain.com/mcp</code>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="compare">
+      <div class="container">
+        <div class="section-kicker">Architecture Comparison</div>
+        <h2>Why HelixMCP vs Third-Party IDE Extensions</h2>
+        <p class="section-lead">Built from scratch in Pure Go for speed, auditability, and strict isolation between your secrets and AI clients.</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>HelixMCP v2.0</th>
+                <th>Typical IDE Extensions / Node Bridges</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>0 npm dependencies</strong></td>
+                <td class="check-yes">&check; 100% Pure Go standard library (0 third-party packages)</td>
+                <td class="check-no">&times; Hundreds of npm transitive packages</td>
+              </tr>
+              <tr>
+                <td><strong>~11 MB RAM Pure Go</strong></td>
+                <td class="check-yes">&check; Single static binary (~11 MB idle RAM)</td>
+                <td class="check-no">&times; 250–600 MB Node/Electron extension host overhead</td>
+              </tr>
+              <tr>
+                <td><strong>Works without VS Code extension</strong></td>
+                <td class="check-yes">&check; Standalone OS binary; works in terminal, headless, or any editor</td>
+                <td class="check-no">&times; Requires installing &amp; keeping IDE plugin alive</td>
+              </tr>
+              <tr>
+                <td><strong>Auto VS Code Active Tab Sync</strong></td>
+                <td class="check-yes">&check; Native read-only inspection of open VS Code / Antigravity folders &amp; tabs</td>
+                <td class="check-no">&sim; Only works inside that specific IDE window</td>
+              </tr>
+              <tr>
+                <td><strong>Hard .env / Keystore Firewall</strong></td>
+                <td class="check-yes">&check; Symlink-safe realpath jail + blocks <code>.env</code>, keys, SSH &amp; keystores</td>
+                <td class="check-no">&times; Often relies on prompt rules instead of kernel/path enforcement</td>
+              </tr>
+              <tr>
+                <td><strong>30-Step Undo Backup</strong></td>
+                <td class="check-yes">&check; Automatic atomic pre-edit snapshots + <code>undo_last_edit</code> tool</td>
+                <td class="check-no">&times; Manual git checkout required if an edit breaks files</td>
+              </tr>
+              <tr>
+                <td><strong>5 Free Tunnel Modes</strong></td>
+                <td class="check-yes">&check; Cloud Relay, Self-Hosted Worker, Dev Tunnels, Quick Tunnel, Custom Domain</td>
+                <td class="check-no">&times; Usually local-only stdio or paid relay subscription</td>
+              </tr>
+              <tr>
+                <td><strong>1-Click Self-Hosted Cloudflare Worker</strong></td>
+                <td class="check-yes">&check; Included SQLite Durable Object WebSocket Hibernation Worker (0 ms idle CPU)</td>
+                <td class="check-no">&times; No self-hosted zero-storage relay included</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="tools">
+      <div class="container">
+        <div class="section-kicker">MCP Toolset &amp; Security</div>
+        <h2>14 Gemini-Compatible Tools Behind a Strict Local Firewall</h2>
+        <p class="section-lead">Every tool uses clean JSON Schemas without union ambiguity, enforces project realpath jailing, redacts leaked tokens in command output, and logs every call to <code>audit.jsonl</code>.</p>
+
+        <div class="tools-grid">
+          <div class="tool-chip"><code>list_projects</code><p>Lists whitelisted projects and active VS Code workspace metadata.</p></div>
+          <div class="tool-chip"><code>get_active_editor</code><p>Detects the active VS Code / Antigravity project folder and open tabs.</p></div>
+          <div class="tool-chip"><code>get_workspace_info</code><p>Returns project structure, git presence, and active command mode.</p></div>
+          <div class="tool-chip"><code>list_directory</code><p>Traverses jailed project directories with sensitive files filtered out.</p></div>
+          <div class="tool-chip"><code>search_files</code><p>Fast text/regex search skipping <code>.git</code>, <code>node_modules</code>, and secrets.</p></div>
+          <div class="tool-chip"><code>read_file</code><p>Reads UTF-8 source files up to 1 MB with optional line ranges.</p></div>
+          <div class="tool-chip"><code>write_file</code><p>Creates or updates files safely with automatic pre-edit undo backup.</p></div>
+          <div class="tool-chip"><code>edit_file</code><p>Targeted search-and-replace editing with atomic snapshot protection.</p></div>
+          <div class="tool-chip"><code>delete_file</code><p>Deletes jailed project files after saving an undo snapshot.</p></div>
+          <div class="tool-chip"><code>undo_last_edit</code><p>Restores files from the 30-step atomic backup stack instantly.</p></div>
+          <div class="tool-chip"><code>git_status</code><p>Inspects branch and working-tree status inside the jailed repo.</p></div>
+          <div class="tool-chip"><code>git_diff</code><p>Views staged or unstaged diffs safely with secret redaction.</p></div>
+          <div class="tool-chip"><code>git_log</code><p>Reads recent commit history for context without shell injection.</p></div>
+          <div class="tool-chip"><code>run_command</code><p>Executes allowlisted build/test commands in <code>safe</code>, <code>dev</code>, or <code>off</code> mode.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="self-host">
+      <div class="container">
+        <div class="section-kicker">100% Free-Plan Cloudflare Worker</div>
+        <h2>Deploy Your Own Private Relay Worker (Free)</h2>
+        <div class="deploy-box">
+          <div>
+            <p style="margin: 0 0 12px; color: var(--text-muted);">
+              Want 100% ownership of your public URL on your own Cloudflare account? Deploy the included
+              <code>cloudflare-worker</code> relay on Cloudflare&rsquo;s Free Plan. It uses
+              <strong>WebSocket Hibernation</strong> + <strong>Durable Object SQLite</strong> (`new_sqlite_classes`) so
+              idle connections consume <strong>0 ms</strong> of CPU quota and store <strong>zero</strong> user files.
+            </p>
+            <div class="deploy-actions">
+              <a id="cfDeployBtn" class="cf-btn" href="https://deploy.workers.cloudflare.com/?url=https://github.com/harnamkhalsa/HelixMCP/tree/main/cloudflare-worker" target="_blank" rel="noopener noreferrer">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/>
+                </svg>
+                <span>Deploy to Cloudflare Workers</span>
+              </a>
+              <a id="workerDocsLink" class="btn-secondary" href="https://github.com/harnamkhalsa/HelixMCP/blob/main/cloudflare-worker/README.md" target="_blank" rel="noopener noreferrer">
+                <span>Read Worker Setup Guide</span>
+              </a>
+            </div>
+          </div>
+          <ol class="deploy-steps">
+            <li>Click <strong>Deploy to Cloudflare Workers</strong> (or connect GitHub in <strong>Workers &amp; Pages &rarr; Create</strong>).</li>
+            <li>Set Root directory to <code>cloudflare-worker</code> and deploy command <code>npx wrangler deploy</code>.</li>
+            <li>Verify <code>https://&lt;your-worker&gt;.workers.dev/healthz</code> returns <code>{"ok":true}</code>.</li>
+            <li>Paste your Worker URL into HelixMCP&rsquo;s local dashboard under <strong>Self-Hosted Worker</strong>.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong>HelixMCP v2.0</strong> &bull; Licensed under the Apache License 2.0 &bull;
+        Built by <strong>HelixMCP Contributors</strong>
+      </div>
+      <div>
+        <a id="footerLicenseLink" href="https://github.com/harnamkhalsa/HelixMCP/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" style="text-decoration: underline;">Apache-2.0 License</a>
+        &nbsp;&bull;&nbsp;
+        <a id="footerReadmeLink" href="https://github.com/harnamkhalsa/HelixMCP#readme" target="_blank" rel="noopener noreferrer" style="text-decoration: underline;">Documentation</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      // 1. Resolve GitHub repo dynamically if hosted on *.github.io/<repo>
+      var repoBase = "https://github.com/harnamkhalsa/HelixMCP";
+      if (window.location.hostname.endsWith(".github.io")) {
+        var org = window.location.hostname.replace(/\.github\.io$/, "");
+        var segs = window.location.pathname.split("/").filter(Boolean);
+        var repo = segs.length > 0 ? segs[0] : "HelixMCP";
+        if (org && repo) {
+          repoBase = "https://github.com/" + org + "/" + repo;
+        }
+      }
+
+      var releasesBase = repoBase + "/releases/latest/download/";
+      document.getElementById("githubNavLink").href = repoBase;
+      document.getElementById("checksumLink").href = releasesBase + "SHA256SUMS.txt";
+      document.getElementById("workerDocsLink").href = repoBase + "/blob/main/cloudflare-worker/README.md";
+      document.getElementById("footerLicenseLink").href = repoBase + "/blob/main/LICENSE";
+      document.getElementById("footerReadmeLink").href = repoBase + "#readme";
+      document.getElementById("cfDeployBtn").href =
+        "https://deploy.workers.cloudflare.com/?url=" + encodeURIComponent(repoBase + "/tree/main/cloudflare-worker");
+
+      var assetMap = {
+        "windows-amd64": { file: "helix-mcp-windows-amd64.exe", label: "Free Download for Windows x64 (.exe)" },
+        "darwin-arm64":  { file: "helix-mcp-darwin-arm64",      label: "Free Download for macOS (Apple Silicon)" },
+        "darwin-amd64":  { file: "helix-mcp-darwin-amd64",      label: "Free Download for macOS (Intel)" },
+        "linux-amd64":   { file: "helix-mcp-linux-amd64",       label: "Free Download for Linux x64" },
+        "linux-arm64":   { file: "helix-mcp-linux-arm64",       label: "Free Download for Linux ARM64" }
+      };
+
+      var cards = document.querySelectorAll(".platform-card[data-platform]");
+      cards.forEach(function (card) {
+        var key = card.getAttribute("data-platform");
+        if (assetMap[key]) {
+          card.href = releasesBase + assetMap[key].file;
+        }
+      });
+
+      // 2. OS & Architecture Auto-Detection
+      function detectPlatform() {
+        var ua = (navigator.userAgent || "").toLowerCase();
+        var plat = (navigator.platform || "").toLowerCase();
+        var uad = navigator.userAgentData && navigator.userAgentData.platform
+          ? navigator.userAgentData.platform.toLowerCase()
+          : "";
+
+        if (uad.indexOf("win") !== -1 || plat.indexOf("win") !== -1 || ua.indexOf("windows") !== -1) {
+          return "windows-amd64";
+        }
+        if (uad.indexOf("mac") !== -1 || plat.indexOf("mac") !== -1 || ua.indexOf("macintosh") !== -1) {
+          // Modern Safari/Chrome on Apple Silicon often reports MacIntel; default macOS users to Apple Silicon
+          return "darwin-arm64";
+        }
+        if (ua.indexOf("aarch64") !== -1 || ua.indexOf("arm64") !== -1 || plat.indexOf("arm") !== -1) {
+          return "linux-arm64";
+        }
+        if (uad.indexOf("linux") !== -1 || plat.indexOf("linux") !== -1 || ua.indexOf("linux") !== -1) {
+          return "linux-amd64";
+        }
+        return "";
+      }
+
+      var detected = detectPlatform();
+      var primaryBtn = document.getElementById("primaryDownloadBtn");
+      var primaryLabel = document.getElementById("primaryDownloadLabel");
+      var detectedOsName = document.getElementById("detectedOsName");
+
+      if (detected && assetMap[detected]) {
+        primaryBtn.href = releasesBase + assetMap[detected].file;
+        primaryLabel.textContent = assetMap[detected].label;
+        detectedOsName.textContent = assetMap[detected].label.replace("Free Download for ", "");
+        var activeCard = document.querySelector('.platform-card[data-platform="' + detected + '"]');
+        if (activeCard) {
+          activeCard.classList.add("is-detected");
+        }
+      } else {
+        primaryBtn.href = repoBase + "/releases/latest";
+        detectedOsName.textContent = "Choose your platform below";
+      }
+
+      // 3. Theme Toggle (Dark / Light parity)
+      var toggle = document.getElementById("themeToggle");
+      var themeIcon = document.getElementById("themeIcon");
+      var themeLabel = document.getElementById("themeLabel");
+
+      function syncThemeUI(theme) {
+        if (theme === "light") {
+          themeIcon.textContent = "\u263E";
+          themeLabel.textContent = "Dark";
+        } else {
+          themeIcon.textContent = "\u2600";
+          themeLabel.textContent = "Light";
+        }
+      }
+
+      syncThemeUI(document.documentElement.dataset.theme || "dark");
+
+      toggle.addEventListener("click", function () {
+        var current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+        var next = current === "light" ? "dark" : "light";
+        document.documentElement.dataset.theme = next;
+        syncThemeUI(next);
+        try {
+          localStorage.setItem("helixmcp-theme", next);
+        } catch (e) {}
+      });
+    })();
+  </script>
+</body>
+</html>

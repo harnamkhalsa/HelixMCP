@@ -1,0 +1,19 @@
+[Unit]
+Description=HelixMCP Pure-Go Local MCP Bridge for Gemini Developer Mode
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/helix-mcp serve
+Restart=on-failure
+RestartSec=3
+Environment=GOMEMLIMIT=68MiB
+Environment=GOGC=45
+MemoryHigh=88M
+MemoryMax=100M
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
