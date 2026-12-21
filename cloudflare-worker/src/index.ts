@@ -384,15 +384,24 @@ export class TunnelHub extends DurableObject<Env> {
         return;
       }
 
-      let bodyBytes: Uint8Array;
+      let bodyBytes: Uint8Array | null = null;
       try {
-        bodyBytes = resMsg.body_b64 ? base64ToBytes(resMsg.body_b64) : new Uint8Array(0);
+        if (resMsg.body_b64) {
+          const decoded = base64ToBytes(resMsg.body_b64);
+          bodyBytes = decoded.byteLength > 0 ? decoded : null;
+        }
       } catch {
         pending.resolve(jsonError(502, "BAD_GATEWAY", "Invalid base64 response body from local client."));
         return;
       }
 
-      pending.resolve(new Response(bodyBytes, { status, headers: respHeaders }));
+      try {
+        pending.resolve(new Response(bodyBytes, { status, headers: respHeaders }));
+      } catch (err) {
+        pending.resolve(
+          jsonError(502, "BAD_GATEWAY", `Failed to construct relay response: ${err instanceof Error ? err.message : "unknown"}`)
+        );
+      }
     }
   }
 
@@ -458,7 +467,7 @@ export default {
 
       const id = env.TUNNEL_HUB.idFromName(handle);
       const stub = env.TUNNEL_HUB.get(id);
-      return stub.fetch(new Request(request.url, { method: request.method, headers }));
+      return stub.fetch(new Request(request.url, { method: request.method, headers, redirect: "manual" }));
     }
 
     // 2. External Gemini / Browser HTTP Forwarding Routes
@@ -512,11 +521,17 @@ export default {
 
     const id = env.TUNNEL_HUB.idFromName(handle);
     const stub = env.TUNNEL_HUB.get(id);
-    const doRequest = new Request(request.url, {
+    const hasBody = request.method !== "GET" && request.method !== "HEAD";
+    const init: RequestInit & { duplex?: "half" } = {
       method: request.method,
       headers,
-      body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
-    });
+      body: hasBody ? request.body : undefined,
+      redirect: "manual",
+    };
+    if (hasBody && request.body) {
+      init.duplex = "half";
+    }
+    const doRequest = new Request(request.url, init);
     return stub.fetch(doRequest);
   },
 };
