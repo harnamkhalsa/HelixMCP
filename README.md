@@ -25,7 +25,7 @@
 
 | Mode | Login Required? | Example Endpoint | Survives Reboot? | Cost |
 | :--- | :--- | :--- | :--- | :--- |
-| **1. Helix Cloud Relay (Default)** | No (pick any handle) | `https://connect.helixmcp.workers.dev/u/yourname/mcp` | **Yes (Secret-Locked)** | Free |
+| **1. Helix Cloud Relay (Default)** | No (pick any handle) | `https://helixmcp-relay.harnamkhalsa.workers.dev/u/yourname/mcp` | **Yes (Secret-Locked)** | Free |
 | **2. Self-Hosted Worker** | Free Cloudflare account | `https://helixmcp-relay.yourname.workers.dev/u/yourname/mcp` | **Yes (100% Private)** | Free |
 | **3. GitHub Dev Tunnels** | Free GitHub account | `https://xxxx-39400.inc1.devtunnels.ms/mcp` | **Yes (Permanent)** | Free |
 | **4. Cloudflare Quick Tunnel** | No (auto-downloads `cloudflared`) | `https://random-words.trycloudflare.com/mcp` | Changes on restart | Free |

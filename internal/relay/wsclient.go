@@ -193,6 +193,50 @@ func computeAcceptKey(clientKey string) string {
 	return base64.StdEncoding.EncodeToString(h.Sum(nil))
 }
 
+func resolveDoHIP(ctx context.Context, host string) (string, error) {
+	if net.ParseIP(host) != nil {
+		return host, nil
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	hc := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				ServerName: "cloudflare-dns.com",
+				MinVersion: tls.VersionTLS12,
+			},
+		},
+	}
+	qURL := "https://1.1.1.1/dns-query?name=" + url.QueryEscape(host) + "&type=A"
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, qURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Host = "cloudflare-dns.com"
+	req.Header.Set("Accept", "application/dns-json")
+	resp, err := hc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var doc struct {
+		Answer []struct {
+			Type int    `json:"type"`
+			Data string `json:"data"`
+		} `json:"Answer"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16*1024)).Decode(&doc); err != nil {
+		return "", err
+	}
+	for _, a := range doc.Answer {
+		if a.Type == 1 && net.ParseIP(strings.TrimSpace(a.Data)) != nil {
+			return strings.TrimSpace(a.Data), nil
+		}
+	}
+	return "", fmt.Errorf("DoH returned no A record for %s", host)
+}
+
 func dialWebSocket(ctx context.Context, wsURL, secret string) (net.Conn, *bufio.Reader, error) {
 	u, err := url.Parse(wsURL)
 	if err != nil {
@@ -220,6 +264,12 @@ func dialWebSocket(ctx context.Context, wsURL, secret string) (net.Conn, *bufio.
 			},
 		}
 		conn, err = tlsDialer.DialContext(ctx, "tcp", addr)
+		if err != nil {
+			// Fallback to DNS-over-HTTPS (1.1.1.1) for ISPs whose router DNS blocks *.workers.dev.
+			if dohIP, derr := resolveDoHIP(ctx, host); derr == nil && dohIP != "" {
+				conn, err = tlsDialer.DialContext(ctx, "tcp", net.JoinHostPort(dohIP, port))
+			}
+		}
 	} else {
 		conn, err = dialer.DialContext(ctx, "tcp", addr)
 	}

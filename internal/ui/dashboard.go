@@ -693,7 +693,7 @@ const dashboardHTML = `<!doctype html>
           <div class="mode-desc">Claim a secret-locked <code>/u/&lt;handle&gt;/mcp</code> URL over outbound TLS WebSocket.</div>
           <div class="inputs two">
             <input id="relayHandle" type="text" placeholder="handle (e.g. jasveer)" autocomplete="off">
-            <input id="relayURL" type="text" placeholder="https://helixmcp-relay.helixmcp.workers.dev" autocomplete="off">
+            <input id="relayURL" type="text" placeholder="https://helixmcp-relay.harnamkhalsa.workers.dev" autocomplete="off">
           </div>
           <button class="primary sm" onclick="saveMode('relay')">Save &amp; Connect</button>
         </div>
