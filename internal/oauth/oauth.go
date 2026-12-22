@@ -67,7 +67,67 @@ func NewHandler(store *config.Store, fallbackPort int, getPublicURL func() strin
 	}
 }
 
-// Origin derives the external origin safely from forwarded headers validated against hostname syntax.
+// canonicalOrigin normalizes scheme + host (stripping default :80/:443 ports and any path).
+func canonicalOrigin(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	port := u.Port()
+	if port != "" && !((scheme == "http" && port == "80") || (scheme == "https" && port == "443")) {
+		return scheme + "://" + host + ":" + port
+	}
+	return scheme + "://" + host
+}
+
+func (h *Handler) isValidAuthorizeOrigin(r *http.Request, orig, sfs string) bool {
+	if orig == "" {
+		return true
+	}
+	if orig == "null" {
+		return sfs == "same-origin"
+	}
+	got := canonicalOrigin(orig)
+	if got == "" {
+		return false
+	}
+	if exp := canonicalOrigin(h.Origin(r)); exp != "" && got == exp {
+		return true
+	}
+	if h.getPublicURL != nil {
+		if pub := canonicalOrigin(h.getPublicURL()); pub != "" && got == pub {
+			return true
+		}
+	}
+	// Microsoft Dev Tunnels (`devtunnel host`) rewrites matching public *.devtunnels.ms
+	// Origin headers to the local forwarded target (e.g. http://localhost:39400) while
+	// preserving Sec-Fetch-Site and leaving cross-site attacker origins untouched.
+	if sfs != "cross-site" {
+		if rh := strings.TrimSpace(r.Host); rh != "" {
+			if got == canonicalOrigin("http://"+rh) || got == canonicalOrigin("https://"+rh) {
+				return true
+			}
+		}
+		if h.fallbackPort > 0 {
+			p := fmt.Sprintf("%d", h.fallbackPort)
+			if got == "http://localhost:"+p || got == "http://127.0.0.1:"+p || got == "http://[::1]:"+p {
+				return true
+			}
+		}
+	}
+	return false
+}
 func (h *Handler) Origin(r *http.Request) string {
 	proto := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")))
 	if proto != "http" && proto != "https" {
@@ -576,24 +636,9 @@ func (h *Handler) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Cross-site form submission rejected", http.StatusForbidden)
 			return
 		}
-		if orig := strings.TrimSpace(r.Header.Get("Origin")); orig != "" {
-			if orig == "null" {
-				// Chromium sends Origin: null on form POST when a page was served with Referrer-Policy: no-referrer.
-				if sfs != "same-origin" {
-					http.Error(w, "Origin mismatch", http.StatusForbidden)
-					return
-				}
-			} else {
-				expected := h.Origin(r)
-				pub := ""
-				if h.getPublicURL != nil {
-					pub = strings.TrimRight(strings.TrimSpace(h.getPublicURL()), "/")
-				}
-				if !strings.EqualFold(orig, expected) && (pub == "" || !strings.EqualFold(orig, pub)) {
-					http.Error(w, "Origin mismatch", http.StatusForbidden)
-					return
-				}
-			}
+		if orig := strings.TrimSpace(r.Header.Get("Origin")); !h.isValidAuthorizeOrigin(r, orig, sfs) {
+			http.Error(w, "Origin mismatch", http.StatusForbidden)
+			return
 		}
 
 		r.Body = http.MaxBytesReader(w, r.Body, maxAuthorizeBody)

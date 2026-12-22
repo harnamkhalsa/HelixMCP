@@ -315,3 +315,70 @@ func TestAuthorizeRateLimit(t *testing.T) {
 		t.Fatalf("expected 429 after repeated failed master token attempts")
 	}
 }
+
+func TestAuthorizeOriginChecksDevTunnelAndRelay(t *testing.T) {
+	_, h, master := newTestOAuth(t)
+	h.getPublicURL = func() string { return "https://helixmcp-relay.example.workers.dev/u/alice" }
+
+	regBody, _ := json.Marshal(map[string]any{
+		"client_name":                "Gemini",
+		"redirect_uris":              []string{"https://oauth-redirect.googleusercontent.com/r/test"},
+		"token_endpoint_auth_method": "none",
+	})
+	regRR := httptest.NewRecorder()
+	h.ServeHTTP(regRR, httptest.NewRequest(http.MethodPost, "/oauth/register", bytes.NewReader(regBody)))
+	var reg struct {
+		ClientID string `json:"client_id"`
+	}
+	_ = json.Unmarshal(regRR.Body.Bytes(), &reg)
+
+	challenge := makePKCE("abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+	form := url.Values{
+		"client_id":             {reg.ClientID},
+		"redirect_uri":          {"https://oauth-redirect.googleusercontent.com/r/test"},
+		"response_type":         {"code"},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+		"state":                 {"st_dt"},
+		"master_token":          {master},
+		"action":                {"approve"},
+	}
+
+	// 1. Microsoft devtunnel rewrites Origin -> http://localhost:39400 while setting X-Forwarded-Host.
+	dtReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(form.Encode()))
+	dtReq.Host = "localhost:39400"
+	dtReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	dtReq.Header.Set("X-Forwarded-Proto", "https")
+	dtReq.Header.Set("X-Forwarded-Host", "c4qx9dgs-39400.inc1.devtunnels.ms")
+	dtReq.Header.Set("Origin", "http://localhost:39400")
+	dtReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	dtRR := httptest.NewRecorder()
+	h.ServeHTTP(dtRR, dtReq)
+	if dtRR.Code != http.StatusFound {
+		t.Fatalf("devtunnel rewritten Origin should succeed (302), got %d: %s", dtRR.Code, dtRR.Body.String())
+	}
+
+	// 2. Relay URL with /u/<handle> path matches bare Origin https://helixmcp-relay.example.workers.dev.
+	rlReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(form.Encode()))
+	rlReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rlReq.Header.Set("Origin", "https://helixmcp-relay.example.workers.dev")
+	rlReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	rlRR := httptest.NewRecorder()
+	h.ServeHTTP(rlRR, rlReq)
+	if rlRR.Code != http.StatusFound {
+		t.Fatalf("relay bare Origin should succeed (302), got %d: %s", rlRR.Code, rlRR.Body.String())
+	}
+
+	// 3. Attacker cross-site Origin MUST still be rejected with 403.
+	evilReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(form.Encode()))
+	evilReq.Host = "localhost:39400"
+	evilReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	evilReq.Header.Set("X-Forwarded-Proto", "https")
+	evilReq.Header.Set("X-Forwarded-Host", "c4qx9dgs-39400.inc1.devtunnels.ms")
+	evilReq.Header.Set("Origin", "https://evil.example.com")
+	evilRR := httptest.NewRecorder()
+	h.ServeHTTP(evilRR, evilReq)
+	if evilRR.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for attacker Origin, got %d", evilRR.Code)
+	}
+}

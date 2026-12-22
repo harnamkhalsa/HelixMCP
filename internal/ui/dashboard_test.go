@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -28,6 +29,7 @@ func setupTestDashboard(t *testing.T) (*config.Store, *Dashboard, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(dash.Close)
 	return store, dash, master
 }
 
@@ -87,6 +89,9 @@ func TestDashboardLoopbackAndCSRFProtection(t *testing.T) {
 		{http.MethodPost, "/api/ui/mode", `{"mode":"quick"}`},
 		{http.MethodPost, "/api/ui/revoke-all", `{}`},
 		{http.MethodPost, "/api/ui/vscode/toggle", `{"enabled":false}`},
+		{http.MethodPost, "/api/ui/devtunnel/login", `{"provider":"github"}`},
+		{http.MethodPost, "/api/ui/devtunnel/logout", `{}`},
+		{http.MethodPost, "/api/ui/cloudflare/login", `{}`},
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 		req.RemoteAddr = "127.0.0.1:51234"
@@ -145,5 +150,91 @@ func TestDashboardLoopbackAndCSRFProtection(t *testing.T) {
 	dash.ServeHTTP(offRR, offReq)
 	if offRR.Code != http.StatusOK {
 		t.Fatalf("mode off failed: %d", offRR.Code)
+	}
+}
+
+func TestDashboardV21StateAndLoginValidation(t *testing.T) {
+	_, dash, _ := setupTestDashboard(t)
+
+	// Fetch CSRF token from loopback HTML.
+	getReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	getReq.RemoteAddr = "127.0.0.1:51235"
+	getRR := httptest.NewRecorder()
+	dash.ServeHTTP(getRR, getReq)
+	if getRR.Code != http.StatusOK {
+		t.Fatalf("GET / status=%d", getRR.Code)
+	}
+	m := csrfMetaRe.FindStringSubmatch(getRR.Body.String())
+	if len(m) < 2 {
+		t.Fatalf("CSRF meta token missing")
+	}
+	csrf := m[1]
+
+	// Ensure dashboard HTML contains beginner v2.1 UX elements.
+	html := getRR.Body.String()
+	for _, want := range []string{
+		"Recommended · Zero Login",
+		"1-Click Deploy Worker on Cloudflare",
+		"1-Click Sign in with GitHub",
+		"Sign in with Microsoft",
+		"Copy Code &amp; Open Sign-In Page",
+		"1-Click Link Cloudflare Account",
+		"Open Cloudflare Authorization Page",
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("dashboard HTML missing %q", want)
+		}
+	}
+
+	// Verify /api/ui/state returns v2.1.0 fields.
+	stReq := httptest.NewRequest(http.MethodGet, "/api/ui/state", nil)
+	stReq.RemoteAddr = "127.0.0.1:51235"
+	stRR := httptest.NewRecorder()
+	dash.ServeHTTP(stRR, stReq)
+	if stRR.Code != http.StatusOK {
+		t.Fatalf("GET /api/ui/state status=%d body=%s", stRR.Code, stRR.Body.String())
+	}
+	var st map[string]any
+	if err := json.Unmarshal(stRR.Body.Bytes(), &st); err != nil {
+		t.Fatalf("decode state: %v", err)
+	}
+	if st["version"] != "2.1.0" {
+		t.Fatalf("expected version 2.1.0, got %v", st["version"])
+	}
+	wantOSArch := runtime.GOOS + "/" + runtime.GOARCH
+	if st["os_arch"] != wantOSArch {
+		t.Fatalf("expected os_arch %q, got %v", wantOSArch, st["os_arch"])
+	}
+	if _, ok := st["devtunnel_login"].(map[string]any); !ok {
+		t.Fatalf("missing devtunnel_login object: %v", st["devtunnel_login"])
+	}
+	if _, ok := st["cloudflare_cert_ready"].(bool); !ok {
+		t.Fatalf("missing cloudflare_cert_ready bool: %v", st["cloudflare_cert_ready"])
+	}
+	if _, ok := st["cloudflare_login"].(map[string]any); !ok {
+		t.Fatalf("missing cloudflare_login object: %v", st["cloudflare_login"])
+	}
+
+	// Reject invalid provider with 400.
+	badReq := httptest.NewRequest(http.MethodPost, "/api/ui/devtunnel/login", strings.NewReader(`{"provider":"invalid"}`))
+	badReq.RemoteAddr = "127.0.0.1:51235"
+	badReq.Header.Set("X-Helix-CSRF", csrf)
+	badRR := httptest.NewRecorder()
+	dash.ServeHTTP(badRR, badReq)
+	if badRR.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid provider, got %d %s", badRR.Code, badRR.Body.String())
+	}
+
+	// Verify proxied/relay requests to new login routes return 403 LOOPBACK_ONLY.
+	for _, path := range []string{"/api/ui/devtunnel/login", "/api/ui/devtunnel/logout", "/api/ui/cloudflare/login"} {
+		preq := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+		preq.RemoteAddr = "127.0.0.1:51235"
+		preq.Header.Set("X-Helix-Relay", "1")
+		preq.Header.Set("X-Helix-CSRF", csrf)
+		prr := httptest.NewRecorder()
+		dash.ServeHTTP(prr, preq)
+		if prr.Code != http.StatusForbidden || !strings.Contains(prr.Body.String(), "LOOPBACK_ONLY") {
+			t.Fatalf("%s proxy block failed: %d %s", path, prr.Code, prr.Body.String())
+		}
 	}
 }

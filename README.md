@@ -1,8 +1,8 @@
-![HelixMCP v2.0.2 — Connect Local Codebases to Gemini, ChatGPT & Claude in 10 Seconds](docs/og-card.png)
+![HelixMCP v2.1.0 — Connect Local Codebases to Gemini, ChatGPT & Claude in 10 Seconds](docs/og-card.png)
 
-# HelixMCP v2.0.2
+# HelixMCP v2.1.0
 
-**Free, open-source, zero-dependency Pure-Go local MCP server (~11 MB RAM)** connecting local codebases to **Google Gemini**, **ChatGPT**, **Claude**, **Cursor**, **VS Code**, and **CLI AI agents** in 10 seconds — with automatic active tab sync, a hard `.env`/keystore firewall, 30-step undo backups, and 5 free tunnel modes.
+**Free, open-source, zero-dependency Pure-Go local MCP server (~11 MB RAM)** connecting local codebases to **Google Gemini**, **ChatGPT**, **Claude**, **Cursor**, **VS Code**, and **CLI AI agents** in 10 seconds — with automatic active tab sync, a hard `.env`/keystore firewall, 30-step undo backups, and 5 free zero-terminal tunnel modes.
 
 [![Latest Release](https://img.shields.io/github/v/release/harnamkhalsa/HelixMCP?color=10b981&label=release)](https://github.com/harnamkhalsa/HelixMCP/releases/latest)
 [![Go 1.27](https://img.shields.io/badge/Go-1.27%20Pure%20Stdlib-00ADD8?logo=go&logoColor=white)](go.mod)
@@ -16,7 +16,7 @@
 
 ## Why HelixMCP?
 
-| Feature | HelixMCP v2.0.2 | Typical IDE Extensions / Node Bridges |
+| Feature | HelixMCP v2.1.0 | Typical IDE Extensions / Node Bridges |
 | :--- | :--- | :--- |
 | **Dependencies** | **0 npm / 0 third-party Go packages** (Pure Go 1.27 stdlib) | Hundreds of transitive npm packages |
 | **Memory Footprint** | **~11 MB RAM** single static binary | 250–600 MB Node/Electron overhead |
@@ -29,21 +29,38 @@
 
 ---
 
-## 5 Free Connection Modes
+## 5 Free Connection Modes (v2.1.0 Zero-Terminal Experience)
+
+Both `devtunnel` (Mode 3) and `cloudflared` (Modes 4 & 5) are now **auto-downloaded for your OS automatically** with **1-Click GitHub / Microsoft / Cloudflare browser sign-in directly inside the Local Web Dashboard** (`http://127.0.0.1:39400`) — zero manual CLI downloads or terminal commands needed!
 
 | Mode | Login Required? | Example Endpoint | Survives Reboot? | Cost |
 | :--- | :--- | :--- | :--- | :--- |
 | **1. Helix Cloud Relay (Default)** | No (pick any handle) | `https://helixmcp-relay.harnamkhalsa.workers.dev/u/yourname/mcp` | **Yes (Secret-Locked)** | Free |
 | **2. Self-Hosted Worker** | Free Cloudflare account | `https://helixmcp-relay.yourname.workers.dev/u/yourname/mcp` | **Yes (100% Private)** | Free |
-| **3. GitHub Dev Tunnels** | Free GitHub account | `https://xxxx-39400.inc1.devtunnels.ms/mcp` | **Yes (Permanent)** | Free |
+| **3. GitHub Dev Tunnels** | 1-click GitHub / Microsoft sign-in in Dashboard (auto-downloads `devtunnel`) | `https://xxxx-39400.inc1.devtunnels.ms/mcp` | **Yes (Permanent)** | Free |
 | **4. Cloudflare Quick Tunnel** | No (auto-downloads `cloudflared`) | `https://random-words.trycloudflare.com/mcp` | Changes on restart | Free |
-| **5. Custom Cloudflare Domain** | Your Cloudflare domain | `https://mcp.yourdomain.com/mcp` | **Yes (Permanent)** | Free |
+| **5. Custom Cloudflare Domain** | 1-click Cloudflare sign-in in Dashboard (auto-downloads `cloudflared`) | `https://mcp.yourdomain.com/mcp` | **Yes (Permanent)** | Free |
 
 ---
 
 ## OS-by-OS Zero-Friction Install Guide
 
-Download the static binary for your OS from **[GitHub Releases](https://github.com/harnamkhalsa/HelixMCP/releases/latest)** (every release includes `SHA256SUMS.txt`):
+### 1-Line Auto-Installer (Recommended)
+
+Verifies SHA-256 against `SHA256SUMS.txt`, clears Gatekeeper/SmartScreen attributes, installs the app shortcut + background service, and opens `http://127.0.0.1:39400/` automatically:
+
+- **Windows 10/11 (PowerShell):**
+  ```powershell
+  irm https://harnamkhalsa.github.io/HelixMCP/install.ps1 | iex
+  ```
+- **macOS (Apple Silicon & Intel) and Linux (x64 & ARM64):**
+  ```bash
+  curl -fsSL https://harnamkhalsa.github.io/HelixMCP/install.sh | sh
+  ```
+
+### Direct Static Binaries
+
+Or download the static binary directly for your OS from **[GitHub Releases](https://github.com/harnamkhalsa/HelixMCP/releases/latest)** (every release includes `SHA256SUMS.txt`):
 
 | Platform | Binary |
 | :--- | :--- |

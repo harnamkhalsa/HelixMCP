@@ -18,12 +18,12 @@
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="HelixMCP v2.0.2 — Pure-Go local MCP bridge connecting codebases to Gemini, ChatGPT, Claude and Cursor">
+  <meta property="og:image:alt" content="HelixMCP v2.1.0 — Pure-Go local MCP bridge connecting codebases to Gemini, ChatGPT, Claude and Cursor">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="HelixMCP — Connect Local Code to Gemini, ChatGPT &amp; Claude">
   <meta name="twitter:description" content="Free Pure-Go local MCP server (~11 MB RAM, 0 npm deps) connecting local codebases to Gemini, ChatGPT, Claude, Cursor, VS Code &amp; CLI with 5 free tunnel modes.">
   <meta name="twitter:image" content="https://harnamkhalsa.github.io/HelixMCP/og-card.png">
-  <meta name="twitter:image:alt" content="HelixMCP v2.0.2 — Pure-Go local MCP bridge for Gemini, ChatGPT, Claude and Cursor">
+  <meta name="twitter:image:alt" content="HelixMCP v2.1.0 — Pure-Go local MCP bridge for Gemini, ChatGPT, Claude and Cursor">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%2310b981'/%3E%3Cstop offset='1' stop-color='%233b82f6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M16 7l8 4.6v9.2L16 25.4l-8-4.6v-9.2L16 7zm0 9v9.4m8-13.8L16 16l-8-4.4' fill='none' stroke='%23fff' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <script>
     (function () {
@@ -49,7 +49,7 @@
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": "MCP Server",
         "operatingSystem": "Windows, macOS, Linux",
-        "softwareVersion": "2.0.2",
+        "softwareVersion": "2.1.0",
         "url": "https://harnamkhalsa.github.io/HelixMCP/",
         "downloadUrl": "https://github.com/harnamkhalsa/HelixMCP/releases/latest",
         "codeRepository": "https://github.com/harnamkhalsa/HelixMCP",
@@ -99,8 +99,8 @@
           {
             "@type": "HowToStep",
             "position": 1,
-            "name": "Launch HelixMCP",
-            "text": "Run ./helix-mcp init --allow ./app followed by ./helix-mcp serve to create your local config and open the loopback-only dashboard at http://127.0.0.1:39400.",
+            "name": "1-Line Auto-Install or Direct Launch",
+            "text": "Run the 1-line OS installer (install.ps1 on Windows, install.sh on macOS/Linux) or download the static binary to verify SHA-256, install the app shortcut and background service, and open the Local Dashboard at http://127.0.0.1:39400.",
             "url": "https://harnamkhalsa.github.io/HelixMCP/#walkthrough"
           },
           {
@@ -624,6 +624,89 @@
       color: var(--accent);
       text-decoration: underline;
       text-underline-offset: 3px;
+    }
+
+    /* 1-Line Auto-Installer Card */
+    .install-oneliner {
+      margin: 0 0 24px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-card);
+      display: grid;
+      gap: 10px;
+      max-width: 560px;
+      min-width: 0;
+    }
+
+    .install-oneliner-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .install-os-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 9px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+    }
+
+    .install-os-tab {
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.74rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .install-os-tab:hover {
+      color: var(--text);
+    }
+
+    .install-os-tab.is-active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .install-cmd-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: var(--bg-code);
+      border: 1px solid #1e293b;
+      min-width: 0;
+    }
+
+    .install-cmd-code {
+      flex: 1;
+      min-width: 0;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: #6ee7b7;
+      white-space: nowrap;
+      overflow-x: auto;
+      line-height: 1.45;
+    }
+
+    .install-oneliner-note {
+      margin: 0;
+      font-size: 0.76rem;
+      line-height: 1.5;
+      color: var(--text-muted);
     }
 
     .client-strip {
@@ -1963,7 +2046,7 @@
           </svg>
         </span>
         <span>HelixMCP</span>
-        <span class="version-chip">v2.0.2</span>
+        <span class="version-chip">v2.1.0</span>
       </a>
 
       <nav class="nav-links" aria-label="Primary navigation">
@@ -2005,13 +2088,13 @@
             <div class="hero-copy">
               <div class="hero-eyebrow">
                 <span class="status-dot" aria-hidden="true"></span>
-                <span>v2.0.2 &bull; Pure Go 1.27 &bull; ~11 MB RAM &bull; Apache-2.0</span>
+                <span>v2.1.0 &bull; Pure Go 1.27 &bull; ~11 MB RAM &bull; Apache-2.0</span>
               </div>
 
               <h1>One local MCP bridge for <span class="grad-text">every AI client.</span></h1>
 
               <p class="hero-sub">
-                Self-owned, single-binary MCP server connecting local codebases to Claude, ChatGPT, Google Gemini, Cursor, VS Code &amp; CLI — with OAuth 2.1 PKCE, auto active tab sync, a hard <code class="inline-code">.env</code> firewall, and 5 free tunnel modes.
+                Self-owned, single-binary MCP server connecting local codebases to Claude, ChatGPT, Google Gemini, Cursor, VS Code &amp; CLI — with OAuth 2.1 PKCE, auto active tab sync, a hard <code class="inline-code">.env</code> firewall, and 5 free zero-terminal tunnel modes.
               </p>
 
               <div class="cta-row">
@@ -2021,9 +2104,26 @@
                     <polyline points="7 10 12 15 17 10"/>
                     <line x1="12" y1="15" x2="12" y2="3"/>
                   </svg>
-                  <span id="primaryDownloadLabel">Download HelixMCP v2.0.2</span>
+                  <span id="primaryDownloadLabel">Download HelixMCP v2.1.0</span>
                 </a>
                 <a href="#walkthrough" class="btn-secondary">3-Step Setup</a>
+              </div>
+
+              <div class="install-oneliner" aria-label="1-line automatic installer">
+                <div class="install-oneliner-head">
+                  <div class="install-os-tabs" role="tablist" aria-label="Select installer command by OS">
+                    <button type="button" class="install-os-tab" id="installTabWin" role="tab" aria-selected="false" data-install-os="win">Windows (PowerShell)</button>
+                    <button type="button" class="install-os-tab is-active" id="installTabUnix" role="tab" aria-selected="true" data-install-os="unix">macOS / Linux</button>
+                  </div>
+                  <span class="badge badge-emerald">SHA-256 Verified</span>
+                </div>
+                <div class="install-cmd-row">
+                  <code class="install-cmd-code" id="installCmdText">curl -fsSL https://harnamkhalsa.github.io/HelixMCP/install.sh | sh</code>
+                  <button type="button" class="copy-mini" id="copyInstallBtn" aria-label="Copy 1-line installer command">
+                    <span>Copy</span>
+                  </button>
+                </div>
+                <p class="install-oneliner-note">Verifies SHA-256 checksum, installs the app shortcut + background service, and opens the Local Dashboard automatically.</p>
               </div>
 
               <p class="os-meta">
@@ -2116,7 +2216,7 @@
           <!-- Spacious 5-Platform Download Row -->
           <div class="downloads-band" id="downloads">
             <div class="downloads-head">
-              <p class="downloads-title">Direct Static Binaries &mdash; v2.0.2 Release</p>
+              <p class="downloads-title">Direct Static Binaries &mdash; v2.1.0 Release</p>
               <span class="downloads-checksum">
                 0 npm packages &bull; Checksums:
                 <a id="checksumLinkBand" href="https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a>
@@ -2186,10 +2286,12 @@
         <div class="steps-grid">
           <article class="step-card">
             <div class="step-index">01</div>
-            <h3>Launch HelixMCP</h3>
-            <p>Start the single static binary for your OS. It creates your local config and opens the loopback-only dashboard at <code class="inline-code">127.0.0.1:39400</code>.</p>
-            <pre class="code-snippet"><span class="tok-dim">$</span> ./helix-mcp init --allow ./app
-<span class="tok-dim">$</span> ./helix-mcp serve</pre>
+            <h3>1-Line Install &amp; Launch</h3>
+            <p>Run the official SHA-256 verified installer (or launch the direct binary). It sets up the app shortcut, background service, and opens <code class="inline-code">127.0.0.1:39400</code>.</p>
+            <pre class="code-snippet"><span class="tok-dim"># macOS &amp; Linux:</span>
+curl -fsSL https://harnamkhalsa.github.io/HelixMCP/install.sh | sh
+<span class="tok-dim"># Windows PowerShell:</span>
+irm https://harnamkhalsa.github.io/HelixMCP/install.ps1 | iex</pre>
           </article>
 
           <article class="step-card">
@@ -2441,24 +2543,19 @@ claude mcp add --transport http helixmcp \
 
           <div class="os-tips-grid" aria-label="OS first-run tips">
             <div class="os-tip-card">
-              <h4>Windows (.exe) First Run</h4>
-              <p>If SmartScreen shows &ldquo;Windows protected your PC&rdquo;, click <strong>More info &rarr; Run anyway</strong>. Unsigned open-source binary; verify via <code class="inline-code">SHA256SUMS.txt</code>.</p>
-              <pre class="code-snippet">.\helix-mcp-windows-amd64.exe init --allow C:\code\app
-.\helix-mcp-windows-amd64.exe serve</pre>
+              <h4>Windows (.exe) 1-Line or Direct</h4>
+              <p>Use the PowerShell auto-installer (creates Start Menu + Desktop shortcuts and verifies SHA-256), or run the <code class="inline-code">.exe</code> directly.</p>
+              <pre class="code-snippet">irm https://harnamkhalsa.github.io/HelixMCP/install.ps1 | iex</pre>
             </div>
             <div class="os-tip-card">
               <h4>macOS (Apple Silicon &amp; Intel)</h4>
-              <p>Make executable and clear the browser download quarantine flag once before launching.</p>
-              <pre class="code-snippet">chmod +x ./helix-mcp-darwin-arm64
-xattr -d com.apple.quarantine ./helix-mcp-darwin-arm64
-./helix-mcp-darwin-arm64 serve</pre>
+              <p>Auto-installer clears Gatekeeper quarantine, registers the LaunchAgent service, and opens the dashboard automatically.</p>
+              <pre class="code-snippet">curl -fsSL https://harnamkhalsa.github.io/HelixMCP/install.sh | sh</pre>
             </div>
             <div class="os-tip-card">
               <h4>Linux (x64 &amp; ARM64)</h4>
-              <p>Mark executable and run directly, or enable the bundled <code class="inline-code">scripts/helix-mcp.service</code> systemd user unit.</p>
-              <pre class="code-snippet">chmod +x ./helix-mcp-linux-amd64
-./helix-mcp-linux-amd64 init --allow ~/code/app
-./helix-mcp-linux-amd64 serve</pre>
+              <p>Auto-installer adds the Applications menu entry + icon, configures <code class="inline-code">systemd --user</code>, and opens the dashboard.</p>
+              <pre class="code-snippet">curl -fsSL https://harnamkhalsa.github.io/HelixMCP/install.sh | sh</pre>
             </div>
           </div>
         </div>
@@ -2470,8 +2567,8 @@ xattr -d com.apple.quarantine ./helix-mcp-darwin-arm64
       <div class="container">
         <div class="section-header">
           <div class="section-kicker">5 Free Connection Modes</div>
-          <h2>One bridge, every tunnel built in</h2>
-          <p class="section-lead">Switch transport modes anytime from the local dashboard without changing project permissions, firewall rules, or OAuth credentials.</p>
+          <h2>One bridge, every tunnel built in &mdash; zero terminal needed</h2>
+          <p class="section-lead">Switch transport modes anytime from the local dashboard without changing project permissions, firewall rules, or OAuth credentials. In v2.1.0, both <code class="inline-code">devtunnel</code> and <code class="inline-code">cloudflared</code> are auto-downloaded for your OS with 1-click GitHub, Microsoft, or Cloudflare browser sign-in directly inside the Local Web Dashboard.</p>
         </div>
 
         <div class="modes-row-wide">
@@ -2504,10 +2601,10 @@ xattr -d com.apple.quarantine ./helix-mcp-darwin-arm64
           <article class="mode-card">
             <div class="mode-meta">
               <span class="badge badge-emerald">Mode 3 &bull; Permanent</span>
-              <span class="mode-note">GitHub login</span>
+              <span class="mode-note">1-Click Dashboard Login</span>
             </div>
             <h3>GitHub Dev Tunnels</h3>
-            <p>Powered by Microsoft/GitHub <code class="inline-code">devtunnel</code> for persistent, reboot-safe HTTPS URLs tied to your GitHub account.</p>
+            <p>Auto-downloads official <code class="inline-code">devtunnel</code> for your OS automatically with 1-click GitHub or Microsoft browser sign-in directly inside the Local Web Dashboard &mdash; zero terminal commands.</p>
             <div class="mode-url-box">
               <code class="mode-url">https://xxxx-39400.inc1.devtunnels.ms/mcp</code>
             </div>
@@ -2516,10 +2613,10 @@ xattr -d com.apple.quarantine ./helix-mcp-darwin-arm64
           <article class="mode-card">
             <div class="mode-meta">
               <span class="badge badge-blue">Mode 4 &bull; Ephemeral</span>
-              <span class="mode-note">No account</span>
+              <span class="mode-note">Auto-Downloaded</span>
             </div>
             <h3>Cloudflare Quick Tunnel</h3>
-            <p>Auto-downloads official SHA-256 verified <code class="inline-code">cloudflared</code> for instant zero-account HTTPS sessions.</p>
+            <p>Auto-downloads official SHA-256 verified <code class="inline-code">cloudflared</code> for your OS automatically for instant zero-account HTTPS sessions right from the Dashboard.</p>
             <div class="mode-url-box">
               <code class="mode-url">https://random-words.trycloudflare.com/mcp</code>
             </div>
@@ -2528,10 +2625,10 @@ xattr -d com.apple.quarantine ./helix-mcp-darwin-arm64
           <article class="mode-card">
             <div class="mode-meta">
               <span class="badge badge-emerald">Mode 5 &bull; Custom</span>
-              <span class="mode-note">Own domain</span>
+              <span class="mode-note">1-Click Cloudflare Login</span>
             </div>
             <h3>Custom Cloudflare Domain</h3>
-            <p>Bind your own hostname via Cloudflare Named Tunnel for permanent personal or team MCP endpoints.</p>
+            <p>Auto-downloads <code class="inline-code">cloudflared</code> with 1-click Cloudflare browser sign-in directly inside the Local Web Dashboard to bind your own permanent hostname &mdash; zero CLI setup.</p>
             <div class="mode-url-box">
               <code class="mode-url">https://mcp.yourdomain.com/mcp</code>
             </div>
@@ -2554,7 +2651,7 @@ xattr -d com.apple.quarantine ./helix-mcp-darwin-arm64
             <thead>
               <tr>
                 <th>Capability</th>
-                <th class="col-helix">HelixMCP v2.0.2</th>
+                <th class="col-helix">HelixMCP v2.1.0</th>
                 <th>Typical IDE Extensions / Node Bridges</th>
               </tr>
             </thead>
@@ -2845,7 +2942,7 @@ xattr -d com.apple.quarantine ./helix-mcp-darwin-arm64
   <footer>
     <div class="container footer-inner">
       <div class="footer-brand">
-        <strong>HelixMCP v2.0.2</strong>
+        <strong>HelixMCP v2.1.0</strong>
         <span aria-hidden="true">&bull;</span>
         <span>Apache License 2.0</span>
         <span aria-hidden="true">&bull;</span>
@@ -2930,17 +3027,53 @@ xattr -d com.apple.quarantine ./helix-mcp-darwin-arm64
       var primaryBtn = document.getElementById("primaryDownloadBtn");
       var primaryLabel = document.getElementById("primaryDownloadLabel");
       var detectedOsName = document.getElementById("detectedOsName");
+      var platformGrid = document.querySelector(".platform-grid");
 
       if (detected && assetMap[detected]) {
         primaryBtn.href = releasesBase + assetMap[detected].file;
         primaryLabel.textContent = assetMap[detected].label;
         detectedOsName.textContent = assetMap[detected].label.replace("Download for ", "");
         var activeCard = document.querySelector('.platform-card[data-platform="' + detected + '"]');
-        if (activeCard) activeCard.classList.add("is-detected");
+        if (activeCard) {
+          activeCard.classList.add("is-detected");
+          if (platformGrid && platformGrid.firstChild !== activeCard) {
+            platformGrid.insertBefore(activeCard, platformGrid.firstChild);
+          }
+        }
       } else {
         primaryBtn.href = repoBase + "/releases/latest";
         detectedOsName.textContent = "Choose platform below";
       }
+
+      // 1-Line Auto-Installer OS switcher + Copy button
+      var installCommands = {
+        win: "irm https://harnamkhalsa.github.io/HelixMCP/install.ps1 | iex",
+        unix: "curl -fsSL https://harnamkhalsa.github.io/HelixMCP/install.sh | sh"
+      };
+      var installTabWin = document.getElementById("installTabWin");
+      var installTabUnix = document.getElementById("installTabUnix");
+      var installCmdText = document.getElementById("installCmdText");
+      var copyInstallBtn = document.getElementById("copyInstallBtn");
+      var currentInstallOs = detected === "windows-amd64" ? "win" : "unix";
+
+      function setInstallOs(osKey) {
+        currentInstallOs = osKey === "win" ? "win" : "unix";
+        if (installCmdText) installCmdText.textContent = installCommands[currentInstallOs];
+        if (installTabWin) {
+          var isWin = currentInstallOs === "win";
+          installTabWin.classList.toggle("is-active", isWin);
+          installTabWin.setAttribute("aria-selected", isWin ? "true" : "false");
+        }
+        if (installTabUnix) {
+          var isUnix = currentInstallOs === "unix";
+          installTabUnix.classList.toggle("is-active", isUnix);
+          installTabUnix.setAttribute("aria-selected", isUnix ? "true" : "false");
+        }
+      }
+
+      setInstallOs(currentInstallOs);
+      if (installTabWin) installTabWin.addEventListener("click", function () { setInstallOs("win"); });
+      if (installTabUnix) installTabUnix.addEventListener("click", function () { setInstallOs("unix"); });
 
       // Theme toggle (dark-first with light parity)
       var toggle = document.getElementById("themeToggle");
@@ -3027,6 +3160,11 @@ xattr -d com.apple.quarantine ./helix-mcp-darwin-arm64
       copyJsonBtn.addEventListener("click", function () {
         copyWithFeedback(copyJsonBtn, sampleJson, "Copy CLI / Cursor JSON");
       });
+      if (copyInstallBtn) {
+        copyInstallBtn.addEventListener("click", function () {
+          copyWithFeedback(copyInstallBtn, installCommands[currentInstallOs], "Copy");
+        });
+      }
       if (copyGuideJsonBtn) {
         copyGuideJsonBtn.addEventListener("click", function () {
           copyWithFeedback(copyGuideJsonBtn, localJson, "Copy JSON");

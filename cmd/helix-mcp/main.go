@@ -476,6 +476,7 @@ func cmdServe(store *config.Store, args []string) error {
 	if err != nil {
 		return err
 	}
+	defer dash.Close()
 
 	rootHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ui.CanHandle(r.URL.Path) {

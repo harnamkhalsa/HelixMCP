@@ -5,7 +5,7 @@
 - **Official Website:** https://harnamkhalsa.github.io/HelixMCP/
 - **GitHub Repository:** https://github.com/harnamkhalsa/HelixMCP
 - **Latest Release:** https://github.com/harnamkhalsa/HelixMCP/releases/latest
-- **Version:** v2.0.2
+- **Version:** v2.1.0
 - **License:** Apache-2.0
 - **Runtime:** Pure Go 1.27 standard library (`CGO_ENABLED=0`, 0 npm packages, 0 third-party Go modules)
 - **Memory Footprint:** ~11 MB idle RAM single static binary
@@ -18,13 +18,15 @@ Developers use HelixMCP to read, search, edit, diff, undo, and test local projec
 - Built-in OAuth 2.1 + PKCE (`S256`) with RFC 9728 Protected Resource Metadata, RFC 8414 Authorization Server Metadata, and Dynamic Client Registration.
 - Local control dashboard bound strictly to loopback (`http://127.0.0.1:39400`).
 
-## 5 Free Connection Modes
+## 5 Free Connection Modes (v2.1.0 Zero-Terminal Experience)
+
+Both `devtunnel` (Mode 3) and `cloudflared` (Modes 4 & 5) are now **auto-downloaded for your OS automatically** with **1-Click GitHub / Microsoft / Cloudflare browser sign-in directly inside the Local Web Dashboard** (`http://127.0.0.1:39400`) — zero manual CLI downloads or terminal commands needed.
 
 1. **Helix Cloud Relay (Default, Free, Zero Login):** Pick any handle in the dashboard to get a permanent, reboot-safe HTTPS endpoint (`https://helixmcp-relay.harnamkhalsa.workers.dev/u/<handle>/mcp`). Handle ownership is locked to your machine via a SHA-256 secret hash.
 2. **Self-Hosted Private Cloudflare Worker (Free Plan):** 1-click deploy from `cloudflare-worker/` using Durable Object SQLite (`new_sqlite_classes`) and WebSocket Hibernation (`0 ms` idle CPU, zero source storage). Example: `https://helixmcp-relay.<subdomain>.workers.dev/u/<handle>/mcp`.
-3. **GitHub Dev Tunnels (Free, Permanent):** Uses Microsoft/GitHub `devtunnel` tied to your GitHub account for reboot-safe HTTPS endpoints (`https://<id>-39400.<region>.devtunnels.ms/mcp`).
-4. **Cloudflare Quick Tunnel (Free, Ephemeral):** Auto-downloads SHA-256 verified `cloudflared` for instant zero-account sessions (`https://<random>.trycloudflare.com/mcp`).
-5. **Custom Cloudflare Domain (Free, Permanent):** Routes your own hostname via Cloudflare Named Tunnel (`https://mcp.yourdomain.com/mcp`).
+3. **GitHub Dev Tunnels (Free, Permanent, 1-Click Dashboard Login):** Auto-downloads official `devtunnel` for your OS automatically with 1-click GitHub or Microsoft browser sign-in inside the Local Web Dashboard for reboot-safe HTTPS endpoints (`https://<id>-39400.<region>.devtunnels.ms/mcp`).
+4. **Cloudflare Quick Tunnel (Free, Ephemeral, Auto-Downloaded):** Auto-downloads official SHA-256 verified `cloudflared` for your OS automatically for instant zero-account sessions inside the Dashboard (`https://<random>.trycloudflare.com/mcp`).
+5. **Custom Cloudflare Domain (Free, Permanent, 1-Click Cloudflare Login):** Auto-downloads `cloudflared` with 1-click Cloudflare browser sign-in directly inside the Local Web Dashboard to route your own hostname (`https://mcp.yourdomain.com/mcp`).
 
 ## 14 MCP Tools
 
@@ -58,7 +60,16 @@ All tool JSON Schemas avoid `anyOf`/`oneOf` ambiguity for reliable execution acr
 - **Zero-Storage Relay Worker:** Never stores user source code, file edits, or `hx_...` Master Tokens — only a SHA-256 hash of each handle's relay ownership secret in Durable Object SQLite.
 - **Audit Logging:** Records tool operations locally in `audit.jsonl`.
 
-## Downloads (v2.0.2 Static Binaries)
+## 1-Line Auto-Installers & Downloads (v2.1.0 Static Binaries)
+
+### 1-Line Official Auto-Installers (Recommended)
+
+Every 1-line installer verifies the SHA-256 checksum against `SHA256SUMS.txt`, clears Gatekeeper/SmartScreen flags, installs the desktop/Start Menu shortcut and background service (`LaunchAgent` on macOS, `systemd --user` on Linux), and opens `http://127.0.0.1:39400/` automatically:
+
+- **Windows 10/11 (PowerShell):** `irm https://harnamkhalsa.github.io/HelixMCP/install.ps1 | iex`
+- **macOS & Linux (`sh`):** `curl -fsSL https://harnamkhalsa.github.io/HelixMCP/install.sh | sh`
+
+### Direct Static Binaries
 
 Verify every binary against `SHA256SUMS.txt`.
 
@@ -71,10 +82,13 @@ Verify every binary against `SHA256SUMS.txt`.
 
 ## Quickstart & Client Setup
 
-1. Initialize and start:
-   - Linux/macOS: `chmod +x helix-mcp-* && ./helix-mcp-* init --allow /path/to/project && ./helix-mcp-* serve` (macOS Gatekeeper: run `xattr -d com.apple.quarantine ./helix-mcp-darwin-*` if prompted).
-   - Windows PowerShell: `.\helix-mcp-windows-amd64.exe init --allow C:\path\to\project` then `.\helix-mcp-windows-amd64.exe serve` (SmartScreen: click More info -> Run anyway).
-2. Open `http://127.0.0.1:39400` and copy your MCP Endpoint URL and `hx_...` Master Token.
+1. Install and auto-launch (recommended):
+   - **Windows PowerShell:** `irm https://harnamkhalsa.github.io/HelixMCP/install.ps1 | iex`
+   - **macOS / Linux:** `curl -fsSL https://harnamkhalsa.github.io/HelixMCP/install.sh | sh`
+   - Or run direct binaries manually:
+     - Linux/macOS: `chmod +x helix-mcp-* && ./helix-mcp-* init --allow /path/to/project && ./helix-mcp-* serve` (macOS Gatekeeper: `xattr -d com.apple.quarantine ./helix-mcp-darwin-*` if prompted).
+     - Windows PowerShell: `.\helix-mcp-windows-amd64.exe init --allow C:\path\to\project` then `.\helix-mcp-windows-amd64.exe serve`.
+2. Open `http://127.0.0.1:39400` (auto-opened by the installer). Pick a tunnel mode — including 1-click browser sign-in for GitHub/Microsoft Dev Tunnels or Cloudflare Custom Domain with auto-downloaded binaries — and copy your MCP Endpoint URL and `hx_...` Master Token.
 3. Connect any client:
    - **Google Gemini Web:** `https://gemini.google.com/devmode` -> `+ Create new` -> paste MCP Endpoint URL -> leave Client ID/Secret blank -> Connect account -> paste `hx_...` token -> use `@HelixMCP` in chat.
    - **ChatGPT Web:** `chatgpt.com` -> Settings -> Connectors -> Create Custom Connector -> paste MCP Endpoint URL -> authorize with `hx_...` token via OAuth 2.1.

@@ -289,8 +289,14 @@ func (s *Supervisor) runMode(ctx context.Context, opts Options) error {
 }
 
 func (s *Supervisor) runDevTunnelLoop(ctx context.Context, opts Options) error {
-	bin, err := FindDevTunnel()
+	s.update("CONNECTING", "", "")
+	bin, err := EnsureDevTunnel(ctx, func(msg string) {
+		s.update("INSTALLING CLI", "", msg)
+	})
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		s.update("ERROR", "", err.Error())
 		return err
 	}
@@ -307,7 +313,8 @@ func (s *Supervisor) runDevTunnelLoop(ctx context.Context, opts Options) error {
 			return nil
 		}
 		if err != nil && strings.HasPrefix(err.Error(), "AUTH_REQUIRED:") {
-			// Pause until user logs in and clicks Activate/Restart.
+			s.updateStateOnly("AUTH_REQUIRED", devTunnelAuthHint)
+			// Pause until user signs in via Card #3 and auto-restart fires.
 			<-ctx.Done()
 			return nil
 		}
@@ -331,14 +338,19 @@ func (s *Supervisor) runDevTunnelLoop(ctx context.Context, opts Options) error {
 }
 
 func (s *Supervisor) runCloudflaredLoop(ctx context.Context, opts Options) error {
+	initPub := ""
 	if opts.Mode == "named" && opts.Hostname != "" {
-		s.update("CONNECTING", "https://"+opts.Hostname, "")
-	} else {
-		s.update("CONNECTING", "", "")
+		initPub = "https://" + opts.Hostname
 	}
+	s.update("CONNECTING", initPub, "")
 
-	bin, err := EnsureCloudflared(ctx)
+	bin, err := EnsureCloudflaredWithProgress(ctx, func(msg string) {
+		s.update("INSTALLING CLI", initPub, msg)
+	})
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		s.update("ERROR", "", err.Error())
 		return err
 	}
@@ -451,6 +463,289 @@ func defaultTunnelConfigPath() string {
 
 var tunnelNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$`)
 var uuidRe = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+var cfLoginURLRe = regexp.MustCompile(`https://dash\.cloudflare\.com/argotunnel[^\s"'<>]*`)
+
+// HasCloudflareCert reports whether ~/.cloudflared/cert.pem exists and is non-empty.
+func HasCloudflareCert() bool {
+	certPath := filepath.Join(defaultCloudflaredDir(), "cert.pem")
+	fi, err := os.Stat(certPath)
+	return err == nil && !fi.IsDir() && fi.Size() > 0
+}
+
+// CloudflareConfigHasHostname reports whether ~/.cloudflared/helix-mcp.yml configures hostname.
+func CloudflareConfigHasHostname(hostname string) bool {
+	hostname = strings.TrimSpace(hostname)
+	if hostname == "" {
+		return false
+	}
+	b, err := os.ReadFile(defaultTunnelConfigPath())
+	if err != nil {
+		return false
+	}
+	want := "hostname: " + hostname
+	for _, line := range strings.Split(string(b), "\n") {
+		trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "-"))
+		if strings.EqualFold(trimmed, want) {
+			return true
+		}
+	}
+	return false
+}
+
+// CloudflareLoginSnapshot captures the live state of a managed `cloudflared tunnel login` flow.
+type CloudflareLoginSnapshot struct {
+	State   string `json:"state"`
+	URL     string `json:"url,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// CloudflareLoginManager manages auto-installing cloudflared and browser authorization for named tunnels.
+type CloudflareLoginManager struct {
+	mu       sync.Mutex
+	snap     CloudflareLoginSnapshot
+	cancel   context.CancelFunc
+	seq      uint64
+	onChange func()
+}
+
+// NewCloudflareLoginManager constructs a thread-safe CloudflareLoginManager.
+func NewCloudflareLoginManager(onChange func()) *CloudflareLoginManager {
+	return &CloudflareLoginManager{
+		snap:     CloudflareLoginSnapshot{State: "idle"},
+		onChange: onChange,
+	}
+}
+
+// Snapshot returns the current Cloudflare authorization snapshot.
+func (m *CloudflareLoginManager) Snapshot() CloudflareLoginSnapshot {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.snap
+}
+
+func (m *CloudflareLoginManager) setIfSeq(seq uint64, next CloudflareLoginSnapshot) bool {
+	m.mu.Lock()
+	if m.seq != seq {
+		m.mu.Unlock()
+		return false
+	}
+	m.snap = next
+	cb := m.onChange
+	m.mu.Unlock()
+	if cb != nil {
+		cb()
+	}
+	return true
+}
+
+// Cancel terminates any in-flight Cloudflare authorization process.
+func (m *CloudflareLoginManager) Cancel() {
+	m.mu.Lock()
+	m.seq++
+	cancel := m.cancel
+	m.cancel = nil
+	m.snap = CloudflareLoginSnapshot{State: "idle"}
+	cb := m.onChange
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if cb != nil {
+		cb()
+	}
+}
+
+// Start auto-installs cloudflared if missing and launches `cloudflared tunnel login`.
+// Pass a long-lived context (e.g. context.Background()), never a short HTTP request context.
+func (m *CloudflareLoginManager) Start(parentCtx context.Context, onSuccess func()) {
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	initState := "starting"
+	initMsg := "Starting Cloudflare authorization..."
+	if _, err := FindCloudflared(); err != nil {
+		initState = "installing"
+		initMsg = "Preparing official cloudflared auto-installer..."
+	}
+
+	m.mu.Lock()
+	prevCancel := m.cancel
+	m.seq++
+	mySeq := m.seq
+	ctx, cancel := context.WithTimeout(parentCtx, 15*time.Minute)
+	m.cancel = cancel
+	m.snap = CloudflareLoginSnapshot{
+		State:   initState,
+		Message: initMsg,
+	}
+	cb := m.onChange
+	m.mu.Unlock()
+
+	if prevCancel != nil {
+		prevCancel()
+	}
+	if cb != nil {
+		cb()
+	}
+
+	go func() {
+		defer cancel()
+
+		bin, err := EnsureCloudflaredWithProgress(ctx, func(msg string) {
+			m.setIfSeq(mySeq, CloudflareLoginSnapshot{
+				State:   "installing",
+				Message: msg,
+			})
+		})
+		if err != nil {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return
+			}
+			m.setIfSeq(mySeq, CloudflareLoginSnapshot{
+				State:   "error",
+				Message: err.Error(),
+			})
+			return
+		}
+
+		if !m.setIfSeq(mySeq, CloudflareLoginSnapshot{
+			State:   "starting",
+			Message: "Requesting Cloudflare authorization link...",
+		}) {
+			return
+		}
+
+		certPath := filepath.Join(defaultCloudflaredDir(), "cert.pem")
+		var beforeMod time.Time
+		if fi, serr := os.Stat(certPath); serr == nil && !fi.IsDir() {
+			beforeMod = fi.ModTime()
+		}
+
+		cmd := exec.CommandContext(ctx, bin, "tunnel", "login")
+		cmd.WaitDelay = 3 * time.Second
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			m.setIfSeq(mySeq, CloudflareLoginSnapshot{State: "error", Message: err.Error()})
+			return
+		}
+		stderr, err := cmd.StderrPipe()
+		if err != nil {
+			m.setIfSeq(mySeq, CloudflareLoginSnapshot{State: "error", Message: err.Error()})
+			return
+		}
+		if err := cmd.Start(); err != nil {
+			m.setIfSeq(mySeq, CloudflareLoginSnapshot{State: "error", Message: err.Error()})
+			return
+		}
+
+		var (
+			successOnce sync.Once
+			succeeded   bool
+			succMu      sync.Mutex
+			tailMu      sync.Mutex
+			tailLines   []string
+		)
+		markSucceeded := func() {
+			successOnce.Do(func() {
+				succMu.Lock()
+				succeeded = true
+				succMu.Unlock()
+				if m.setIfSeq(mySeq, CloudflareLoginSnapshot{
+					State:   "succeeded",
+					Message: "Cloudflare account linked! You can now connect your custom domain.",
+				}) && onSuccess != nil {
+					onSuccess()
+				}
+			})
+		}
+
+		watchDone := make(chan struct{})
+		go func() {
+			ticker := time.NewTicker(1 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-watchDone:
+					return
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					fi, serr := os.Stat(certPath)
+					if serr == nil && !fi.IsDir() && fi.Size() > 0 && (beforeMod.IsZero() || fi.ModTime().After(beforeMod)) {
+						time.Sleep(500 * time.Millisecond)
+						markSucceeded()
+						return
+					}
+				}
+			}
+		}()
+
+		scan := func(r io.Reader, wg *sync.WaitGroup) {
+			defer wg.Done()
+			sc := bufio.NewScanner(r)
+			sc.Buffer(make([]byte, 0, 16*1024), 128*1024)
+			for sc.Scan() {
+				line := strings.TrimSpace(sc.Text())
+				if line == "" {
+					continue
+				}
+				tailMu.Lock()
+				tailLines = append(tailLines, line)
+				if len(tailLines) > 6 {
+					tailLines = tailLines[len(tailLines)-6:]
+				}
+				tailMu.Unlock()
+				if found := cfLoginURLRe.FindString(line); found != "" {
+					cleanURL := strings.TrimRight(found, ".,;:)")
+					m.setIfSeq(mySeq, CloudflareLoginSnapshot{
+						State:   "url_ready",
+						URL:     cleanURL,
+						Message: "Open Cloudflare to pick your domain and authorize HelixMCP.",
+					})
+				}
+			}
+		}
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go scan(stdout, &wg)
+		go scan(stderr, &wg)
+
+		waitErr := cmd.Wait()
+		close(watchDone)
+		wg.Wait()
+
+		succMu.Lock()
+		alreadyOK := succeeded
+		succMu.Unlock()
+		if alreadyOK {
+			return
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return
+		}
+		if waitErr == nil && HasCloudflareCert() {
+			markSucceeded()
+			return
+		}
+
+		msg := "Cloudflare login did not complete."
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			msg = "Cloudflare authorization timed out. Click the button again to retry."
+		} else if waitErr != nil {
+			msg = waitErr.Error()
+			tailMu.Lock()
+			if len(tailLines) > 0 {
+				msg = strings.Join(tailLines, " | ")
+			}
+			tailMu.Unlock()
+		}
+		m.setIfSeq(mySeq, CloudflareLoginSnapshot{
+			State:   "error",
+			Message: msg,
+		})
+	}()
+}
 
 // SetupDomain creates/reuses a named Cloudflare tunnel, writes ~/.cloudflared/helix-mcp.yml,
 // routes DNS, and saves tunnel_mode="named" + cloudflare_hostname in config.json.

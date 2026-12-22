@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,7 @@ const (
 	dashboardCSP     = "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
 	maxAuditTailRead = 256 * 1024 // 256KB tail cap
 	maxUIBodyBytes   = 16 * 1024
+	dtCacheTTL       = 45 * time.Second
 )
 
 // Dashboard serves the loopback-only Local Web Dashboard UI and /api/ui/* JSON API.
@@ -34,6 +36,12 @@ type Dashboard struct {
 	port      int
 	csrfToken string
 	handler   http.Handler
+
+	dtLogin *tunnel.DevTunnelLoginManager
+	cfLogin *tunnel.CloudflareLoginManager
+
+	closeOnce sync.Once
+	closedCh  chan struct{}
 
 	dtMu        sync.Mutex
 	dtCheckedAt time.Time
@@ -48,12 +56,29 @@ func NewDashboard(store *config.Store, sup *tunnel.Supervisor, port int) (*Dashb
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
-	return &Dashboard{
+	d := &Dashboard{
 		store:     store,
 		sup:       sup,
 		port:      port,
 		csrfToken: hex.EncodeToString(b),
-	}, nil
+		closedCh:  make(chan struct{}),
+	}
+	d.dtLogin = tunnel.NewDevTunnelLoginManager(d.invalidateDevTunnelCache)
+	d.cfLogin = tunnel.NewCloudflareLoginManager(nil)
+	return d, nil
+}
+
+// Close cancels any active background login subprocesses or watcher goroutines.
+func (d *Dashboard) Close() {
+	d.closeOnce.Do(func() {
+		close(d.closedCh)
+		if d.dtLogin != nil {
+			d.dtLogin.Cancel()
+		}
+		if d.cfLogin != nil {
+			d.cfLogin.Cancel()
+		}
+	})
 }
 
 // SetRootHandler attaches the full local HTTP handler so live tunnel switches into
@@ -166,6 +191,15 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/ui/mode":
 		d.requirePostCSRF(w, r, d.handleModeSwitch)
 
+	case p == "/api/ui/devtunnel/login":
+		d.requirePostCSRF(w, r, d.handleDevTunnelLogin)
+
+	case p == "/api/ui/devtunnel/logout":
+		d.requirePostCSRF(w, r, d.handleDevTunnelLogout)
+
+	case p == "/api/ui/cloudflare/login":
+		d.requirePostCSRF(w, r, d.handleCloudflareLogin)
+
 	case p == "/api/ui/projects/add":
 		d.requirePostCSRF(w, r, d.handleProjectAdd)
 
@@ -192,9 +226,15 @@ func (d *Dashboard) requirePostCSRF(w http.ResponseWriter, r *http.Request, next
 	next(w, r)
 }
 
+func (d *Dashboard) invalidateDevTunnelCache() {
+	d.dtMu.Lock()
+	d.dtCheckedAt = time.Time{}
+	d.dtMu.Unlock()
+}
+
 func (d *Dashboard) cachedDevTunnelStatus(ctx context.Context) (bool, bool, string) {
 	d.dtMu.Lock()
-	if !d.dtCheckedAt.IsZero() && time.Since(d.dtCheckedAt) < 10*time.Second {
+	if !d.dtCheckedAt.IsZero() && time.Since(d.dtCheckedAt) < dtCacheTTL {
 		inst, logIn, det := d.dtInstalled, d.dtLoggedIn, d.dtDetail
 		d.dtMu.Unlock()
 		return inst, logIn, det
@@ -212,6 +252,111 @@ func (d *Dashboard) cachedDevTunnelStatus(ctx context.Context) (bool, bool, stri
 	d.dtDetail = det
 	d.dtMu.Unlock()
 	return inst, logIn, det
+}
+
+func (d *Dashboard) onDevTunnelLoginSuccess() {
+	d.invalidateDevTunnelCache()
+	cfg, err := d.store.LoadRawConfig()
+	if err != nil {
+		return
+	}
+	cfg.TunnelMode = "devtunnel"
+	_ = d.store.SaveConfig(cfg)
+	if d.sup != nil {
+		d.sup.Restart(tunnel.Options{
+			Mode:       "devtunnel",
+			Port:       d.port,
+			TunnelName: cfg.TunnelName,
+			Hostname:   cfg.CloudflareHostname,
+			RelayURL:   cfg.RelayURL,
+			Handle:     cfg.RelayHandle,
+			Secret:     cfg.RelaySecret,
+			Store:      d.store,
+			Handler:    d.handler,
+		})
+	}
+}
+
+func (d *Dashboard) onCloudflareLoginSuccess() {
+	cfg, err := d.store.LoadRawConfig()
+	if err != nil || cfg.TunnelMode != "named" || !config.ValidateHostname(cfg.CloudflareHostname) {
+		return
+	}
+	if !tunnel.CloudflareConfigHasHostname(cfg.CloudflareHostname) {
+		if err := tunnel.SetupDomain(d.store, cfg.CloudflareHostname, cfg.TunnelName); err != nil {
+			return
+		}
+		if updated, rerr := d.store.LoadRawConfig(); rerr == nil {
+			cfg = updated
+		}
+	}
+	if d.sup != nil {
+		d.sup.Restart(tunnel.Options{
+			Mode:       "named",
+			Port:       d.port,
+			TunnelName: cfg.TunnelName,
+			Hostname:   cfg.CloudflareHostname,
+			RelayURL:   cfg.RelayURL,
+			Handle:     cfg.RelayHandle,
+			Secret:     cfg.RelaySecret,
+			Store:      d.store,
+			Handler:    d.handler,
+		})
+	}
+}
+
+func (d *Dashboard) waitForDevTunnelLogin(maxWait time.Duration) tunnel.DevTunnelLoginSnapshot {
+	deadline := time.Now().Add(maxWait)
+	for {
+		snap := d.dtLogin.Snapshot()
+		if snap.State == "code_ready" || snap.State == "succeeded" || snap.State == "error" || time.Now().After(deadline) {
+			return snap
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func (d *Dashboard) waitForCloudflareLogin(maxWait time.Duration) tunnel.CloudflareLoginSnapshot {
+	deadline := time.Now().Add(maxWait)
+	for {
+		snap := d.cfLogin.Snapshot()
+		if snap.State == "url_ready" || snap.State == "succeeded" || snap.State == "error" || time.Now().After(deadline) {
+			return snap
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func (d *Dashboard) autoStartDevTunnelLoginAfterInstall() {
+	go func() {
+		deadline := time.Now().Add(12 * time.Minute)
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-d.closedCh:
+				return
+			case <-ticker.C:
+				if time.Now().After(deadline) || d.sup == nil {
+					return
+				}
+				snap := d.sup.Snapshot()
+				if snap.Mode != "devtunnel" {
+					return
+				}
+				switch snap.State {
+				case "AUTH_REQUIRED":
+					cur := d.dtLogin.Snapshot().State
+					if cur == "idle" || cur == "error" || cur == "succeeded" {
+						d.dtLogin.Start(context.Background(), "github", d.onDevTunnelLoginSuccess)
+					}
+					return
+				case "CONNECTED", "ERROR", "LOCAL ONLY":
+					return
+				}
+			}
+		}
+	}()
 }
 
 func maskToken(raw string) string {
@@ -278,31 +423,92 @@ func (d *Dashboard) handleState(w http.ResponseWriter, r *http.Request) {
 		relayURL = config.DefaultRelayURL
 	}
 
-	dtInstalled, dtLoggedIn, dtDetail := d.cachedDevTunnelStatus(r.Context())
+	dtLoginSnap := d.dtLogin.Snapshot()
+	var dtInstalled, dtLoggedIn bool
+	var dtDetail string
+	if dtLoginSnap.State == "installing" {
+		dtInstalled = false
+		dtLoggedIn = false
+		dtDetail = dtLoginSnap.Message
+	} else {
+		dtInstalled, dtLoggedIn, dtDetail = d.cachedDevTunnelStatus(r.Context())
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":              config.Version,
-		"port":                 d.port,
-		"tunnel_mode":          snap.Mode,
-		"tunnel_state":         snap.State,
-		"public_url":           snap.PublicURL,
-		"mcp_endpoint":         mcpEP,
-		"last_error":           snap.LastError,
-		"relay_url":            relayURL,
-		"relay_handle":         rawCfg.RelayHandle,
-		"cloudflare_hostname":  rawCfg.CloudflareHostname,
-		"tunnel_name":          rawCfg.TunnelName,
-		"devtunnel_id":         rawCfg.DevTunnelID,
-		"devtunnel_installed":  dtInstalled,
-		"devtunnel_logged_in":  dtLoggedIn,
-		"devtunnel_status":     dtDetail,
-		"master_token_preview": maskToken(tok),
-		"auto_vscode":          autoVSCode,
-		"vscode_active":        vsc,
-		"projects":             projects,
-		"oauth_clients_count":  len(oauthSt.Clients),
-		"active_grants_count":  activeGrants,
-		"audit_recent":         readRecentAudit(d.store.AuditPath(), 25),
+		"version":               config.Version,
+		"os_arch":               runtime.GOOS + "/" + runtime.GOARCH,
+		"port":                  d.port,
+		"tunnel_mode":           snap.Mode,
+		"tunnel_state":          snap.State,
+		"public_url":            snap.PublicURL,
+		"mcp_endpoint":          mcpEP,
+		"last_error":            snap.LastError,
+		"relay_url":             relayURL,
+		"relay_handle":          rawCfg.RelayHandle,
+		"cloudflare_hostname":   rawCfg.CloudflareHostname,
+		"cloudflare_cert_ready": tunnel.HasCloudflareCert(),
+		"cloudflare_login":      d.cfLogin.Snapshot(),
+		"tunnel_name":           rawCfg.TunnelName,
+		"devtunnel_id":          rawCfg.DevTunnelID,
+		"devtunnel_installed":   dtInstalled,
+		"devtunnel_logged_in":   dtLoggedIn,
+		"devtunnel_status":      dtDetail,
+		"devtunnel_login":       dtLoginSnap,
+		"master_token_preview":  maskToken(tok),
+		"auto_vscode":           autoVSCode,
+		"vscode_active":         vsc,
+		"projects":              projects,
+		"oauth_clients_count":   len(oauthSt.Clients),
+		"active_grants_count":   activeGrants,
+		"audit_recent":          readRecentAudit(d.store.AuditPath(), 25),
+	})
+}
+
+func (d *Dashboard) handleDevTunnelLogin(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Provider string `json:"provider"`
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, maxUIBodyBytes))
+	if len(bytes.TrimSpace(body)) > 0 {
+		if err := json.Unmarshal(body, &in); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json", "message": "Malformed JSON payload"})
+			return
+		}
+	}
+	provider := strings.ToLower(strings.TrimSpace(in.Provider))
+	if provider == "" {
+		provider = "github"
+	}
+	if provider != "github" && provider != "microsoft" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_provider", "message": "Provider must be 'github' or 'microsoft'"})
+		return
+	}
+
+	d.dtLogin.Start(context.Background(), provider, d.onDevTunnelLoginSuccess)
+	snap := d.waitForDevTunnelLogin(1500 * time.Millisecond)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"login": snap,
+	})
+}
+
+func (d *Dashboard) handleDevTunnelLogout(w http.ResponseWriter, r *http.Request) {
+	if err := d.dtLogin.Logout(r.Context()); err != nil {
+		d.invalidateDevTunnelCache()
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "logout_failed", "message": err.Error()})
+		return
+	}
+	d.invalidateDevTunnelCache()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (d *Dashboard) handleCloudflareLogin(w http.ResponseWriter, _ *http.Request) {
+	d.cfLogin.Start(context.Background(), d.onCloudflareLoginSuccess)
+	snap := d.waitForCloudflareLogin(1500 * time.Millisecond)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                    true,
+		"login":                 snap,
+		"cloudflare_cert_ready": tunnel.HasCloudflareCert(),
 	})
 }
 
@@ -404,6 +610,33 @@ func (d *Dashboard) handleModeSwitch(w http.ResponseWriter, r *http.Request) {
 		if tn := strings.TrimSpace(in.TunnelName); tn != "" {
 			cfg.TunnelName = tn
 		}
+		if !tunnel.HasCloudflareCert() {
+			if err := d.store.SaveConfig(cfg); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "save_failed", "message": err.Error()})
+				return
+			}
+			d.cfLogin.Start(context.Background(), d.onCloudflareLoginSuccess)
+			cfSnap := d.waitForCloudflareLogin(1200 * time.Millisecond)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":                    true,
+				"tunnel_mode":           cfg.TunnelMode,
+				"cloudflare_hostname":   cfg.CloudflareHostname,
+				"cloudflare_cert_ready": false,
+				"cloudflare_login":      cfSnap,
+				"auth_required":         true,
+				"message":               "Step 1: Click 'Open Cloudflare Authorization Page' in Card #5 to link your Cloudflare account.",
+			})
+			return
+		}
+		if !tunnel.CloudflareConfigHasHostname(hn) {
+			if err := tunnel.SetupDomain(d.store, hn, cfg.TunnelName); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "setup_domain_failed", "message": err.Error()})
+				return
+			}
+			if updated, uerr := d.store.LoadRawConfig(); uerr == nil {
+				cfg = updated
+			}
+		}
 	}
 
 	if err := d.store.SaveConfig(cfg); err != nil {
@@ -425,13 +658,31 @@ func (d *Dashboard) handleModeSwitch(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"ok":                  true,
 		"tunnel_mode":         cfg.TunnelMode,
 		"relay_url":           cfg.RelayURL,
 		"relay_handle":        cfg.RelayHandle,
 		"cloudflare_hostname": cfg.CloudflareHostname,
-	})
+	}
+
+	if mode == "devtunnel" {
+		if _, err := tunnel.FindDevTunnel(); err == nil {
+			d.invalidateDevTunnelCache()
+			_, loggedIn, _ := d.cachedDevTunnelStatus(r.Context())
+			if !loggedIn {
+				cur := d.dtLogin.Snapshot().State
+				if cur == "idle" || cur == "error" || cur == "succeeded" {
+					d.dtLogin.Start(context.Background(), "github", d.onDevTunnelLoginSuccess)
+				}
+				resp["devtunnel_login"] = d.waitForDevTunnelLogin(1200 * time.Millisecond)
+			}
+		} else {
+			d.autoStartDevTunnelLoginAfterInstall()
+		}
+	}
+
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (d *Dashboard) handleProjectAdd(w http.ResponseWriter, r *http.Request) {
@@ -562,7 +813,7 @@ const dashboardHTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="helix-csrf" content="__HELIX_CSRF_TOKEN__">
-<title>HelixMCP v2.0 — Local Dashboard</title>
+<title>HelixMCP v2.1 — Local Dashboard</title>
 <style>
   :root {
     color-scheme: dark;
@@ -592,8 +843,13 @@ const dashboardHTML = `<!doctype html>
   .pill.connected .dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
   .pill.connecting, .pill.reconnecting { border-color: rgba(245,158,11,.45); background: rgba(245,158,11,.12); color: #fcd34d; }
   .pill.connecting .dot, .pill.reconnecting .dot { background: var(--warn); }
-  .pill.error, .pill.handle_taken, .pill.auth_required { border-color: rgba(239,68,68,.5); background: rgba(239,68,68,.12); color: #fca5a5; }
-  .pill.error .dot, .pill.handle_taken .dot, .pill.auth_required .dot { background: var(--err); }
+  .pill.installing_cli { border-color: rgba(59,130,246,.55); background: rgba(59,130,246,.14); color: #93c5fd; }
+  .pill.installing_cli .dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: helix-pulse 1.1s ease-in-out infinite; }
+  .pill.auth_required { border-color: rgba(245,158,11,.5); background: rgba(245,158,11,.12); color: #fcd34d; }
+  .pill.auth_required .dot { background: var(--warn); }
+  .pill.error, .pill.handle_taken { border-color: rgba(239,68,68,.5); background: rgba(239,68,68,.12); color: #fca5a5; }
+  .pill.error .dot, .pill.handle_taken .dot { background: var(--err); }
+  @keyframes helix-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.82); } }
   .grid { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
   @media (min-width: 900px) { .grid-2 { grid-template-columns: 1.12fr 0.88fr; } }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 22px; min-width: 0; box-shadow: 0 12px 32px rgba(0,0,0,.24); }
@@ -611,8 +867,12 @@ const dashboardHTML = `<!doctype html>
   button.primary:hover, a.btn.primary:hover { background: var(--accent-hover); }
   button.danger { background: rgba(239,68,68,.14); border-color: rgba(239,68,68,.5); color: #fecaca; }
   button.danger:hover { background: rgba(239,68,68,.26); }
-  button.sm { padding: 7px 12px; font-size: 12px; }
+  button.ghost { background: transparent; border-color: #293852; color: #9db2ce; }
+  button.ghost:hover { background: #1a263b; color: #e2e8f0; }
+  button.sm, a.btn.sm { padding: 7px 12px; font-size: 12px; }
   .err-banner { margin-top: 14px; background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.45); color: #fecaca; border-radius: 10px; padding: 10px 14px; font-size: 12.5px; display: none; word-break: break-word; }
+  .err-banner.info { background: rgba(59,130,246,.14); border-color: rgba(59,130,246,.5); color: #bfdbfe; }
+  .err-banner.warn { background: rgba(245,158,11,.13); border-color: rgba(245,158,11,.48); color: #fde68a; }
   .modes { display: grid; grid-template-columns: 1fr; gap: 11px; }
   .mode-card { border: 1px solid var(--border); background: var(--card2); border-radius: 12px; padding: 14px 16px; transition: border-color .15s, background .15s; cursor: pointer; }
   .mode-card:hover { border-color: #31476e; }
@@ -625,6 +885,23 @@ const dashboardHTML = `<!doctype html>
   .mode-card.expanded .mode-body { display: block; }
   .mode-badge { font-size: 10.5px; padding: 3px 9px; border-radius: 999px; background: #1a2942; color: #93c5fd; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
   .mode-card.active .mode-badge { background: rgba(16,185,129,.16); color: #6ee7b7; }
+  .login-box { display: none; margin-top: 12px; padding: 14px; border-radius: 11px; border: 1px solid #2b4470; background: #09111f; }
+  .login-box.show { display: block; }
+  .login-box.ok { border-color: rgba(16,185,129,.48); background: rgba(16,185,129,.08); }
+  .login-box.err { border-color: rgba(239,68,68,.5); background: rgba(239,68,68,.09); }
+  .login-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #93c5fd; margin-bottom: 6px; }
+  .login-box.ok .login-title { color: #6ee7b7; }
+  .login-box.err .login-title { color: #fca5a5; }
+  .login-msg { font-size: 12.5px; color: #cbd5e1; word-break: break-word; }
+  .device-code { margin: 10px 0 8px; padding: 12px 14px; border-radius: 10px; border: 1px dashed #3b82f6; background: #060b14; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 26px; font-weight: 800; letter-spacing: 0.14em; color: #f8fafc; text-align: center; user-select: all; word-break: break-all; }
+  .progress-track { width: 100%; height: 8px; border-radius: 999px; background: #172338; overflow: hidden; margin: 10px 0 6px; }
+  .progress-fill { height: 100%; width: 22%; border-radius: 999px; background: linear-gradient(90deg, #3b82f6, #06b6d4); transition: width .35s ease; }
+  .progress-fill.indeterminate { width: 42%; animation: helix-slide 1.2s ease-in-out infinite; }
+  @keyframes helix-slide { 0% { transform: translateX(-80%); } 100% { transform: translateX(260%); } }
+  .helper-note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .cf-pill { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; margin-bottom: 10px; }
+  .cf-pill.ok { background: rgba(16,185,129,.15); color: #6ee7b7; border: 1px solid rgba(16,185,129,.4); }
+  .cf-pill.warn { background: rgba(245,158,11,.14); color: #fcd34d; border: 1px solid rgba(245,158,11,.42); }
   .inputs { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
   .input-lbl { font-size: 11px; color: var(--muted); margin-bottom: 4px; display: block; font-weight: 600; }
   input[type=text] { width: 100%; min-width: 0; background: #070b13; border: 1px solid #2b3a55; border-radius: 9px; color: #f8fafc; padding: 10px 12px; font-size: 13px; font-family: ui-monospace, SFMono-Regular, monospace; }
@@ -653,7 +930,7 @@ const dashboardHTML = `<!doctype html>
     <div class="brand">
       <div class="logo">H</div>
       <div>
-        <h1>HelixMCP <span id="ver" class="sub">v2.0.0</span></h1>
+        <h1>HelixMCP <span id="ver" class="sub">v2.1.0</span></h1>
         <div class="sub">Loopback-only local control panel — blocked on all public tunnels</div>
       </div>
     </div>
@@ -693,12 +970,12 @@ const dashboardHTML = `<!doctype html>
         <div class="mode-card" data-mode="relay">
           <div class="mode-head">
             <span class="mode-title">1. Helix Free Cloud Relay</span>
-            <span class="mode-badge">Zero Login · Permanent</span>
+            <span class="mode-badge">Recommended · Zero Login</span>
           </div>
           <div class="mode-desc">Claim a secret-locked <code>/u/&lt;handle&gt;/mcp</code> URL over outbound TLS WebSocket.</div>
           <div class="mode-body">
             <div class="inputs">
-              <div><span class="input-lbl">Custom Handle</span><input id="relayHandle" type="text" placeholder="e.g. jasveer" autocomplete="off"></div>
+              <div><span class="input-lbl">Custom Handle</span><input id="relayHandle" type="text" placeholder="e.g. mydev" autocomplete="off"></div>
               <div><span class="input-lbl">Cloud Relay Worker URL</span><input id="relayURL" type="text" placeholder="https://helixmcp-relay.harnamkhalsa.workers.dev" autocomplete="off"></div>
             </div>
             <button class="primary sm" onclick="saveMode('relay')">Save &amp; Connect Relay</button>
@@ -716,7 +993,10 @@ const dashboardHTML = `<!doctype html>
               <div><span class="input-lbl">Handle</span><input id="cwHandle" type="text" placeholder="e.g. dev" autocomplete="off"></div>
               <div><span class="input-lbl">Your Private Worker URL</span><input id="cwURL" type="text" placeholder="https://helixmcp-relay.yourname.workers.dev" autocomplete="off"></div>
             </div>
-            <button class="primary sm" onclick="saveMode('custom-worker')">Save &amp; Connect Private Worker</button>
+            <div class="btn-row" style="margin-top:0;">
+              <button class="primary sm" onclick="saveMode('custom-worker')">Save &amp; Connect Private Worker</button>
+              <a class="btn sm" href="https://deploy.workers.cloudflare.com/?url=https://github.com/harnamkhalsa/HelixMCP/tree/main/cloudflare-worker" target="_blank" rel="noopener noreferrer">1-Click Deploy Worker on Cloudflare ↗</a>
+            </div>
           </div>
         </div>
 
@@ -725,9 +1005,26 @@ const dashboardHTML = `<!doctype html>
             <span class="mode-title">3. GitHub / Microsoft Dev Tunnel</span>
             <span class="mode-badge">*.devtunnels.ms</span>
           </div>
-          <div id="dtStatus" class="mode-desc">Checking devtunnel CLI status...</div>
+          <div id="dtStatus" class="mode-desc">Checking devtunnel status — zero terminal needed.</div>
           <div class="mode-body">
-            <button class="primary sm" onclick="saveMode('devtunnel')">Activate GitHub Dev Tunnel</button>
+            <div class="btn-row" style="margin-top:0;">
+              <button id="dtLoginGhBtn" class="primary sm" onclick="startDevTunnelLogin('github')">1-Click Sign in with GitHub</button>
+              <button id="dtLoginMsBtn" class="sm" onclick="startDevTunnelLogin('microsoft')">Sign in with Microsoft</button>
+              <button id="dtActivateBtn" class="primary sm" style="display:none;" onclick="saveMode('devtunnel')">Activate Dev Tunnel</button>
+              <button id="dtLogoutBtn" class="ghost sm" style="display:none;" onclick="logoutDevTunnel()">Sign Out</button>
+            </div>
+            <div id="dtLoginBox" class="login-box">
+              <div id="dtLoginTitle" class="login-title">Sign-In Progress</div>
+              <div id="dtLoginMsg" class="login-msg"></div>
+              <div id="dtProgressTrack" class="progress-track" style="display:none;"><div id="dtProgressFill" class="progress-fill indeterminate"></div></div>
+              <div id="dtCodeBox" style="display:none;">
+                <div id="dtDeviceCode" class="device-code">----</div>
+                <div class="btn-row" style="margin-top:8px;">
+                  <button id="dtOpenAuthBtn" class="primary sm" onclick="copyCodeAndOpen()">Copy Code &amp; Open Sign-In Page ↗</button>
+                </div>
+                <div class="helper-note">Paste this code in the tab that opens — HelixMCP will connect your tunnel automatically as soon as you approve!</div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -747,12 +1044,24 @@ const dashboardHTML = `<!doctype html>
             <span class="mode-title">5. Custom Cloudflare Domain</span>
             <span class="mode-badge">Named Tunnel</span>
           </div>
-          <div class="mode-desc">Use your existing Cloudflare domain (e.g. <code>mcp.yourdomain.com</code>).</div>
+          <div class="mode-desc">Use your existing Cloudflare domain (e.g. <code>mcp.yourdomain.com</code>) — no terminal needed.</div>
           <div class="mode-body">
+            <div id="cfCertBadge" class="cf-pill warn">Step 1: Link your Cloudflare account in 1 click</div>
             <div class="inputs">
               <div><span class="input-lbl">Cloudflare Domain Hostname</span><input id="namedHost" type="text" placeholder="mcp.yourdomain.com" autocomplete="off"></div>
             </div>
-            <button class="primary sm" onclick="saveMode('named')">Save &amp; Connect Domain</button>
+            <div class="btn-row" style="margin-top:0;">
+              <button id="cfLoginBtn" class="sm" onclick="startCloudflareLogin()">1-Click Link Cloudflare Account</button>
+              <button class="primary sm" onclick="saveMode('named')">Save &amp; Connect Domain</button>
+            </div>
+            <div id="cfLoginBox" class="login-box">
+              <div id="cfLoginTitle" class="login-title">Cloudflare Authorization</div>
+              <div id="cfLoginMsg" class="login-msg"></div>
+              <div id="cfProgressTrack" class="progress-track" style="display:none;"><div id="cfProgressFill" class="progress-fill indeterminate"></div></div>
+              <div class="btn-row" id="cfOpenRow" style="display:none;margin-top:10px;">
+                <a id="cfOpenAuthLink" class="btn primary sm" href="#" target="_blank" rel="noopener noreferrer">Open Cloudflare Authorization Page ↗</a>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -793,9 +1102,11 @@ let latestState = null;
 let tokenShown = false;
 let revealedToken = "";
 let expandedMode = "";
+let refreshTimer = null;
+
 document.querySelectorAll(".mode-card").forEach(card => {
   card.addEventListener("click", (ev) => {
-    if (ev.target.tagName === "INPUT" || ev.target.tagName === "BUTTON") return;
+    if (ev.target.closest("a, button, input, label")) return;
     expandedMode = card.dataset.mode;
     document.querySelectorAll(".mode-card").forEach(c => c.classList.toggle("expanded", c.dataset.mode === expandedMode));
   });
@@ -805,7 +1116,7 @@ function toast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
   el.classList.add("show");
-  setTimeout(() => el.classList.remove("show"), 2200);
+  setTimeout(() => el.classList.remove("show"), 2600);
 }
 
 async function api(path, opts = {}) {
@@ -817,9 +1128,154 @@ async function api(path, opts = {}) {
   return data;
 }
 
+function safeHttps(u) {
+  return (typeof u === "string" && u.startsWith("https://")) ? u : "";
+}
+
+function parsePct(msg) {
+  const m = String(msg || "").match(/\((\d{1,3})%\)/);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  return isNaN(n) ? null : Math.max(0, Math.min(100, n));
+}
+
+function scheduleRefresh(fast) {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(refresh, fast ? 1200 : 4000);
+}
+
+function renderDevTunnelBox(s) {
+  const login = s.devtunnel_login || { state: "idle" };
+  const lstate = login.state || "idle";
+  const dtEl = document.getElementById("dtStatus");
+  const osArch = s.os_arch || "your OS";
+
+  if (s.devtunnel_logged_in) {
+    dtEl.textContent = "Ready & signed in" + (s.devtunnel_id ? (" (ID: " + s.devtunnel_id + ")") : "");
+  } else {
+    dtEl.textContent = "Auto-installs official devtunnel for " + osArch + " if missing — 1-click sign-in right here, zero terminal needed.";
+  }
+
+  document.getElementById("dtActivateBtn").style.display = s.devtunnel_logged_in ? "inline-flex" : "none";
+  document.getElementById("dtLogoutBtn").style.display = s.devtunnel_logged_in ? "inline-flex" : "none";
+  document.getElementById("dtLoginGhBtn").className = s.devtunnel_logged_in ? "sm" : "primary sm";
+
+  const box = document.getElementById("dtLoginBox");
+  const title = document.getElementById("dtLoginTitle");
+  const msg = document.getElementById("dtLoginMsg");
+  const track = document.getElementById("dtProgressTrack");
+  const fill = document.getElementById("dtProgressFill");
+  const codeBox = document.getElementById("dtCodeBox");
+
+  box.className = "login-box";
+  track.style.display = "none";
+  codeBox.style.display = "none";
+
+  if (lstate === "installing") {
+    box.classList.add("show");
+    title.textContent = "Auto-Installing Official devtunnel";
+    msg.textContent = login.message || ("Downloading official devtunnel for " + osArch + "...");
+    track.style.display = "block";
+    const pct = parsePct(login.message);
+    if (pct !== null) {
+      fill.className = "progress-fill";
+      fill.style.width = pct + "%";
+    } else {
+      fill.className = "progress-fill indeterminate";
+      fill.style.width = "42%";
+    }
+  } else if (lstate === "starting") {
+    box.classList.add("show");
+    title.textContent = "Starting Browser Sign-In";
+    msg.textContent = login.message || "Requesting one-time sign-in code...";
+    track.style.display = "block";
+    fill.className = "progress-fill indeterminate";
+    fill.style.width = "42%";
+  } else if (lstate === "code_ready") {
+    box.classList.add("show");
+    title.textContent = "Enter Code in Browser (" + (login.provider === "microsoft" ? "Microsoft" : "GitHub") + ")";
+    msg.textContent = login.message || "Copy the code below and approve sign-in in your browser.";
+    codeBox.style.display = "block";
+    document.getElementById("dtDeviceCode").textContent = login.code || "";
+  } else if (lstate === "succeeded" && !s.devtunnel_logged_in) {
+    box.classList.add("show", "ok");
+    title.textContent = "Signed In";
+    msg.textContent = login.message || "Signed in! Connecting your permanent Dev Tunnel...";
+  } else if (lstate === "error") {
+    box.classList.add("show", "err");
+    title.textContent = "Sign-In Issue";
+    msg.textContent = login.message || "Could not complete sign-in. Please click the button to try again.";
+  }
+}
+
+function renderCloudflareBox(s) {
+  const ready = !!s.cloudflare_cert_ready;
+  const badge = document.getElementById("cfCertBadge");
+  if (ready) {
+    badge.className = "cf-pill ok";
+    badge.textContent = "Cloudflare linked";
+  } else {
+    badge.className = "cf-pill warn";
+    badge.textContent = "Step 1: Link your Cloudflare account in 1 click";
+  }
+
+  const cf = s.cloudflare_login || { state: "idle" };
+  const cstate = cf.state || "idle";
+  const box = document.getElementById("cfLoginBox");
+  const title = document.getElementById("cfLoginTitle");
+  const msg = document.getElementById("cfLoginMsg");
+  const track = document.getElementById("cfProgressTrack");
+  const fill = document.getElementById("cfProgressFill");
+  const openRow = document.getElementById("cfOpenRow");
+  const openLink = document.getElementById("cfOpenAuthLink");
+
+  box.className = "login-box";
+  track.style.display = "none";
+  openRow.style.display = "none";
+
+  if (cstate === "installing") {
+    box.classList.add("show");
+    title.textContent = "Auto-Installing Official cloudflared";
+    msg.textContent = cf.message || "Downloading official cloudflared...";
+    track.style.display = "block";
+    const pct = parsePct(cf.message);
+    if (pct !== null) {
+      fill.className = "progress-fill";
+      fill.style.width = pct + "%";
+    } else {
+      fill.className = "progress-fill indeterminate";
+      fill.style.width = "42%";
+    }
+  } else if (cstate === "starting") {
+    box.classList.add("show");
+    title.textContent = "Starting Cloudflare Authorization";
+    msg.textContent = cf.message || "Requesting Cloudflare authorization link...";
+    track.style.display = "block";
+    fill.className = "progress-fill indeterminate";
+    fill.style.width = "42%";
+  } else if (cstate === "url_ready") {
+    box.classList.add("show");
+    title.textContent = "Approve Domain in Cloudflare";
+    msg.textContent = cf.message || "Open Cloudflare to pick your domain and authorize HelixMCP.";
+    const u = safeHttps(cf.url);
+    if (u) {
+      openLink.href = u;
+      openRow.style.display = "flex";
+    }
+  } else if (cstate === "succeeded" && ready) {
+    box.classList.add("show", "ok");
+    title.textContent = "Cloudflare Linked";
+    msg.textContent = cf.message || "Cloudflare account linked! Click Save & Connect Domain.";
+  } else if (cstate === "error") {
+    box.classList.add("show", "err");
+    title.textContent = "Cloudflare Link Issue";
+    msg.textContent = cf.message || "Could not link Cloudflare account. Please retry.";
+  }
+}
+
 function renderState(s) {
   latestState = s;
-  document.getElementById("ver").textContent = "v" + (s.version || "2.0.0");
+  document.getElementById("ver").textContent = "v" + (s.version || "2.1.0");
   document.getElementById("mcpUrl").textContent = s.mcp_endpoint || "";
   document.getElementById("modeBadge").textContent = s.tunnel_mode || "off";
   document.getElementById("grantsCount").textContent = (s.active_grants_count || 0) + " active grant(s) · " + (s.oauth_clients_count || 0) + " client(s)";
@@ -832,6 +1288,9 @@ function renderState(s) {
   const errEl = document.getElementById("errBanner");
   if (s.last_error) {
     errEl.textContent = s.last_error;
+    errEl.className = "err-banner";
+    if (st === "INSTALLING CLI") errEl.classList.add("info");
+    else if (st === "AUTH_REQUIRED") errEl.classList.add("warn");
     errEl.style.display = "block";
   } else {
     errEl.style.display = "none";
@@ -856,14 +1315,8 @@ function renderState(s) {
     document.getElementById("namedHost").value = s.cloudflare_hostname || "";
   }
 
-  const dtEl = document.getElementById("dtStatus");
-  if (!s.devtunnel_installed) {
-    dtEl.textContent = "devtunnel CLI not installed (https://aka.ms/devtunnels/cli).";
-  } else if (!s.devtunnel_logged_in) {
-    dtEl.textContent = "Installed — sign in once: devtunnel user login -g";
-  } else {
-    dtEl.textContent = "Ready & signed in" + (s.devtunnel_id ? (" (ID: " + s.devtunnel_id + ")") : "");
-  }
+  renderDevTunnelBox(s);
+  renderCloudflareBox(s);
 
   document.getElementById("autoVscToggle").checked = !!s.auto_vscode;
   const va = s.vscode_active || {};
@@ -931,6 +1384,11 @@ function renderState(s) {
       al.appendChild(row);
     });
   }
+
+  const dtActive = s.devtunnel_login && ["installing", "starting", "code_ready"].includes(s.devtunnel_login.state);
+  const cfActive = s.cloudflare_login && ["installing", "starting", "url_ready"].includes(s.cloudflare_login.state);
+  const fast = st === "INSTALLING CLI" || st === "CONNECTING" || st === "RECONNECTING" || dtActive || cfActive;
+  scheduleRefresh(fast);
 }
 
 async function refresh() {
@@ -939,6 +1397,7 @@ async function refresh() {
     renderState(s);
   } catch (e) {
     document.getElementById("statusText").textContent = "OFFLINE";
+    scheduleRefresh(false);
   }
 }
 
@@ -954,9 +1413,56 @@ async function saveMode(mode) {
     payload.cloudflare_hostname = document.getElementById("namedHost").value.trim();
   }
   try {
-    await api("/api/ui/mode", { method: "POST", body: JSON.stringify(payload) });
-    toast("Switched mode to " + mode);
-    setTimeout(refresh, 400);
+    const res = await api("/api/ui/mode", { method: "POST", body: JSON.stringify(payload) });
+    if (res.message) toast(res.message);
+    else toast("Switched mode to " + mode);
+    scheduleRefresh(true);
+    setTimeout(refresh, 250);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function startDevTunnelLogin(provider) {
+  expandedMode = "devtunnel";
+  try {
+    await api("/api/ui/devtunnel/login", { method: "POST", body: JSON.stringify({ provider }) });
+    toast("Starting " + (provider === "microsoft" ? "Microsoft" : "GitHub") + " sign-in...");
+    scheduleRefresh(true);
+    refresh();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function logoutDevTunnel() {
+  try {
+    await api("/api/ui/devtunnel/logout", { method: "POST", body: "{}" });
+    toast("Signed out of Dev Tunnel");
+    refresh();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function copyCodeAndOpen() {
+  const login = latestState && latestState.devtunnel_login;
+  if (!login) return;
+  const u = safeHttps(login.url);
+  if (login.code) {
+    try { await navigator.clipboard.writeText(login.code); toast("Code copied — paste it in the tab!"); }
+    catch (_) { toast("Opening sign-in page — copy code: " + login.code); }
+  }
+  if (u) window.open(u, "_blank", "noopener,noreferrer");
+}
+
+async function startCloudflareLogin() {
+  expandedMode = "named";
+  try {
+    await api("/api/ui/cloudflare/login", { method: "POST", body: "{}" });
+    toast("Starting Cloudflare authorization...");
+    scheduleRefresh(true);
+    refresh();
   } catch (e) {
     toast(e.message);
   }
@@ -1055,7 +1561,6 @@ document.getElementById("addProjBtn").onclick = async () => {
 };
 
 refresh();
-setInterval(refresh, 4000);
 </script>
 </body>
 </html>`

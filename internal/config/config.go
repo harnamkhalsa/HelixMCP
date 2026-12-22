@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	Version            = "2.0.2"
+	Version            = "2.1.0"
 	DefaultPort        = 39400
 	DefaultTunnelName  = "helix-mcp"
 	DefaultCmdMode     = "safe"
