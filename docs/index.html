@@ -18,12 +18,12 @@
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="HelixMCP v2.1.0 — Pure-Go local MCP bridge connecting codebases to Gemini, ChatGPT, Claude and Cursor">
+  <meta property="og:image:alt" content="HelixMCP v2.2.0 — Pure-Go local MCP bridge connecting codebases to Gemini, ChatGPT, Claude and Cursor">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="HelixMCP — Connect Local Code to Gemini, ChatGPT &amp; Claude">
-  <meta name="twitter:description" content="Free Pure-Go local MCP server (~11 MB RAM, 0 npm deps) connecting local codebases to Gemini, ChatGPT, Claude, Cursor, VS Code &amp; CLI with 5 free tunnel modes.">
+  <meta name="twitter:description" content="Free Pure-Go local MCP server (~11 MB RAM, 0 npm deps) connecting local codebases to Gemini, ChatGPT, Claude, Cursor, VS Code &amp; CLI with Granular Permissions and 5 free tunnel modes.">
   <meta name="twitter:image" content="https://harnamkhalsa.github.io/HelixMCP/og-card.png">
-  <meta name="twitter:image:alt" content="HelixMCP v2.1.0 — Pure-Go local MCP bridge for Gemini, ChatGPT, Claude and Cursor">
+  <meta name="twitter:image:alt" content="HelixMCP v2.2.0 — Pure-Go local MCP bridge for Gemini, ChatGPT, Claude and Cursor">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%2310b981'/%3E%3Cstop offset='1' stop-color='%233b82f6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M16 7l8 4.6v9.2L16 25.4l-8-4.6v-9.2L16 7zm0 9v9.4m8-13.8L16 16l-8-4.4' fill='none' stroke='%23fff' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <script>
     (function () {
@@ -49,7 +49,7 @@
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": "MCP Server",
         "operatingSystem": "Windows, macOS, Linux",
-        "softwareVersion": "2.1.0",
+        "softwareVersion": "2.2.0",
         "url": "https://harnamkhalsa.github.io/HelixMCP/",
         "downloadUrl": "https://github.com/harnamkhalsa/HelixMCP/releases/latest",
         "codeRepository": "https://github.com/harnamkhalsa/HelixMCP",
@@ -65,7 +65,7 @@
           "name": "HelixMCP Contributors",
           "url": "https://github.com/harnamkhalsa/HelixMCP"
         },
-        "description": "Free Pure-Go local MCP server (~11 MB RAM, 0 npm dependencies) connecting local codebases to Google Gemini, ChatGPT, Claude, Cursor, VS Code, and CLI AI agents with OAuth 2.1 PKCE, auto active tab sync, a hard .env firewall, 30-step undo backups, and 5 free tunnel modes."
+        "description": "Free Pure-Go local MCP server (~11 MB RAM, 0 npm dependencies) connecting local codebases to Google Gemini, ChatGPT, Claude, Cursor, VS Code, and CLI AI agents with OAuth 2.1 PKCE, Granular Permissions & Pre-Approval Control Center, auto active tab sync, a permanent hard secret safety floor, 30-step undo backups, and 5 free tunnel modes."
       },
       {
         "@type": "WebApplication",
@@ -81,7 +81,7 @@
           "price": "0",
           "priceCurrency": "USD"
         },
-        "description": "Loopback-only local control panel (127.0.0.1:39400) for switching between 5 free tunnel modes, managing whitelisted project roots, copying OAuth 2.1 MCP endpoints, and exporting Cursor or CLI JSON configs."
+        "description": "Loopback-only local control panel (127.0.0.1:39400) for switching between 5 free tunnel modes, configuring 1-click permission presets and 8 granular AI toggles live with zero restart, managing whitelisted project roots, copying OAuth 2.1 MCP endpoints, and exporting Cursor or CLI JSON configs."
       },
       {
         "@type": "HowTo",
@@ -144,7 +144,7 @@
             "name": "How does HelixMCP protect .env secrets, SSH keys, and release keystores?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "HelixMCP enforces a hard binary-level symlink-safe realpath jail and secret firewall that blocks .env files, private keys, SSH directories, keystores, and .git/config from all tool calls. Every path is resolved via filepath.EvalSymlinks, leaked tokens are redacted from command output and diffs, query-string tokens are rejected, and the local dashboard rejects proxied requests."
+              "text": "HelixMCP enforces a Permanent Hard Safety Floor blocking ~/.ssh, ~/.aws, ~/.gnupg, ~/.kube, ~/.helix-mcp, .git/config, and SSH private keys 100% even in Full Developer Mode, while keeping project .env and config files locked by default behind an explicit opt-in toggle. Every path is resolved via filepath.EvalSymlinks, leaked tokens are redacted from command output and diffs, query-string tokens are rejected, and the local dashboard rejects proxied requests."
             }
           },
           {
@@ -1867,6 +1867,176 @@
       border-radius: 10px;
     }
 
+    /* Granular Permissions & Pre-Approval Control Center */
+    .perm-surfaces {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+
+    .perm-surface-card {
+      min-width: 0;
+      padding: 22px 24px;
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .perm-surface-card h3 {
+      margin: 2px 0 0;
+      font-size: 1.06rem;
+      letter-spacing: -0.015em;
+    }
+
+    .perm-surface-card p {
+      margin: 0;
+      font-size: 0.91rem;
+      line-height: 1.6;
+      color: var(--text-muted);
+    }
+
+    .perm-subhead {
+      margin: 30px 0 14px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--text-subtle);
+    }
+
+    .perm-presets-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .perm-preset-card {
+      min-width: 0;
+      padding: 24px;
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .perm-preset-card:hover {
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-card);
+    }
+
+    .perm-preset-default {
+      border-color: var(--accent-border);
+      background: linear-gradient(180deg, color-mix(in srgb, var(--accent-soft) 50%, var(--bg-card)), var(--bg-card) 62%);
+    }
+
+    .perm-preset-card h3 {
+      margin: 2px 0 0;
+      font-size: 1.12rem;
+      letter-spacing: -0.02em;
+    }
+
+    .perm-preset-card p {
+      margin: 0;
+      font-size: 0.9rem;
+      line-height: 1.6;
+      color: var(--text-muted);
+    }
+
+    .perm-toggles-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .perm-toggle-card {
+      min-width: 0;
+      padding: 20px;
+      border-radius: 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .perm-toggle-card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .perm-toggle-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .perm-toggle-num {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .perm-toggle-card h4 {
+      margin: 0;
+      font-size: 0.98rem;
+      letter-spacing: -0.015em;
+      color: var(--text);
+    }
+
+    .perm-toggle-card p {
+      margin: 0;
+      font-size: 0.86rem;
+      line-height: 1.58;
+      color: var(--text-muted);
+    }
+
+    .perm-toggle-card .inline-code,
+    .perm-floor-banner .inline-code {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .perm-floor-banner {
+      margin-top: 24px;
+      padding: 24px 26px;
+      border-radius: var(--radius);
+      border: 1px solid var(--rose-border);
+      background: linear-gradient(125deg, var(--rose-soft), var(--bg-card) 65%);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .perm-floor-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .perm-floor-head h3 {
+      margin: 0;
+      font-size: 1.06rem;
+      letter-spacing: -0.015em;
+    }
+
+    .perm-floor-banner p {
+      margin: 0;
+      font-size: 0.92rem;
+      line-height: 1.65;
+      color: var(--text-secondary);
+    }
+
     /* Footer */
     footer {
       border-top: 1px solid var(--border);
@@ -1920,6 +2090,9 @@
       .platform-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
       }
+      .perm-toggles-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
       .nav-links {
         gap: 14px;
         font-size: 0.83rem;
@@ -1936,6 +2109,9 @@
       .steps-grid,
       .modes-row-wide,
       .modes-row-triple,
+      .perm-surfaces,
+      .perm-presets-grid,
+      .perm-toggles-grid,
       .tools-grid,
       .deploy-card,
       .guide-panel-grid,
@@ -2007,8 +2183,12 @@
       }
       .step-card,
       .mode-card,
+      .perm-surface-card,
+      .perm-preset-card,
+      .perm-toggle-card,
+      .perm-floor-banner,
       .faq-card {
-        padding: 22px;
+        padding: 20px;
       }
       .deploy-card,
       .guide-panel {
@@ -2046,13 +2226,14 @@
           </svg>
         </span>
         <span>HelixMCP</span>
-        <span class="version-chip">v2.1.0</span>
+        <span class="version-chip">v2.2.0</span>
       </a>
 
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="#downloads">Downloads</a>
         <a href="#guides">Client Guides</a>
         <a href="#modes">Tunnel Modes</a>
+        <a href="#permissions">Permissions</a>
         <a href="#compare">Compare</a>
         <a href="#tools">14 Tools</a>
         <a href="#faq">FAQ</a>
@@ -2088,13 +2269,13 @@
             <div class="hero-copy">
               <div class="hero-eyebrow">
                 <span class="status-dot" aria-hidden="true"></span>
-                <span>v2.1.0 &bull; Pure Go 1.27 &bull; ~11 MB RAM &bull; Apache-2.0</span>
+                <span>v2.2.0 &bull; Pure Go 1.27 &bull; ~11 MB RAM &bull; Apache-2.0</span>
               </div>
 
               <h1>One local MCP bridge for <span class="grad-text">every AI client.</span></h1>
 
               <p class="hero-sub">
-                Self-owned, single-binary MCP server connecting local codebases to Claude, ChatGPT, Google Gemini, Cursor, VS Code &amp; CLI — with OAuth 2.1 PKCE, auto active tab sync, a hard <code class="inline-code">.env</code> firewall, and 5 free zero-terminal tunnel modes.
+                Self-owned, single-binary MCP server connecting local codebases to Claude, ChatGPT, Google Gemini, Cursor, VS Code &amp; CLI — with a Granular Permissions &amp; Pre-Approval Control Center, OAuth 2.1 PKCE, auto active tab sync, a permanent secret safety floor, and 5 free zero-terminal tunnel modes.
               </p>
 
               <div class="cta-row">
@@ -2104,7 +2285,7 @@
                     <polyline points="7 10 12 15 17 10"/>
                     <line x1="12" y1="15" x2="12" y2="3"/>
                   </svg>
-                  <span id="primaryDownloadLabel">Download HelixMCP v2.1.0</span>
+                  <span id="primaryDownloadLabel">Download HelixMCP v2.2.0</span>
                 </a>
                 <a href="#walkthrough" class="btn-secondary">3-Step Setup</a>
               </div>
@@ -2205,8 +2386,8 @@
                 </div>
 
                 <div class="preview-footer">
-                  <span><span class="dot-emerald" aria-hidden="true"></span>VS Code Tab Synced</span>
-                  <span>.env Firewall: ON</span>
+                  <span><span class="dot-emerald" aria-hidden="true"></span>Balanced Safe Preset</span>
+                  <span>Hard Floor: ON</span>
                   <span>Undo Stack: 30</span>
                 </div>
               </div>
@@ -2216,7 +2397,7 @@
           <!-- Spacious 5-Platform Download Row -->
           <div class="downloads-band" id="downloads">
             <div class="downloads-head">
-              <p class="downloads-title">Direct Static Binaries &mdash; v2.1.0 Release</p>
+              <p class="downloads-title">Direct Static Binaries &mdash; v2.2.0 Release</p>
               <span class="downloads-checksum">
                 0 npm packages &bull; Checksums:
                 <a id="checksumLinkBand" href="https://github.com/harnamkhalsa/HelixMCP/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a>
@@ -2568,7 +2749,7 @@ claude mcp add --transport http helixmcp \
         <div class="section-header">
           <div class="section-kicker">5 Free Connection Modes</div>
           <h2>One bridge, every tunnel built in &mdash; zero terminal needed</h2>
-          <p class="section-lead">Switch transport modes anytime from the local dashboard without changing project permissions, firewall rules, or OAuth credentials. In v2.1.0, both <code class="inline-code">devtunnel</code> and <code class="inline-code">cloudflared</code> are auto-downloaded for your OS with 1-click GitHub, Microsoft, or Cloudflare browser sign-in directly inside the Local Web Dashboard.</p>
+          <p class="section-lead">Switch transport modes anytime from the local dashboard without changing project permissions, firewall rules, or OAuth credentials. In v2.2.0, both <code class="inline-code">devtunnel</code> and <code class="inline-code">cloudflared</code> are auto-downloaded for your OS with 1-click GitHub, Microsoft, or Cloudflare browser sign-in directly inside the Local Web Dashboard.</p>
         </div>
 
         <div class="modes-row-wide">
@@ -2637,8 +2818,154 @@ claude mcp add --transport http helixmcp \
       </div>
     </section>
 
+    <!-- v2.2.0 Granular Permissions & Pre-Approval Control Center -->
+    <section class="section section-subtle" id="permissions">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker">v2.2.0 Granular Permissions &amp; Pre-Approval Control Center</div>
+          <h2>Pre-approve exactly what connected AI models can do</h2>
+          <p class="section-lead">Fine-tune permissions for Gemini, ChatGPT, Claude, Cursor, and CLI &mdash; either live inside the Local Web Dashboard (<code class="inline-code">http://127.0.0.1:39400/</code>) with zero restart or up front on the OAuth <code class="inline-code">Authorize MCP Access</code> consent screen.</p>
+        </div>
+
+        <div class="perm-surfaces">
+          <article class="perm-surface-card">
+            <div class="mode-meta">
+              <span class="badge badge-emerald">Live Control</span>
+              <span class="mode-note">Zero restart</span>
+            </div>
+            <h3>Local Web Dashboard</h3>
+            <p>Toggle presets or any of the 8 granular capabilities live inside <code class="inline-code">http://127.0.0.1:39400/</code> &mdash; changes apply immediately to active MCP sessions without restarting the server.</p>
+          </article>
+
+          <article class="perm-surface-card">
+            <div class="mode-meta">
+              <span class="badge badge-blue">Up-Front Consent</span>
+              <span class="mode-note">OAuth 2.1 + PKCE</span>
+            </div>
+            <h3>OAuth <code class="inline-code">Authorize MCP Access</code> Screen</h3>
+            <p>Pick your exact preset and granular permissions right on the OAuth consent screen before pairing Gemini, ChatGPT, Claude, Cursor, or CLI.</p>
+          </article>
+        </div>
+
+        <div class="perm-subhead">1-Click Presets</div>
+        <div class="perm-presets-grid">
+          <article class="perm-preset-card">
+            <div class="mode-meta">
+              <span class="badge badge-blue">Preset 1</span>
+              <span class="mode-note">Audit &amp; Review</span>
+            </div>
+            <h3>Read-Only</h3>
+            <p>Restricts connected AI models to workspace discovery, search, file reads, and read-only git inspection with zero file mutations or shell runs.</p>
+          </article>
+
+          <article class="perm-preset-card perm-preset-default">
+            <div class="mode-meta">
+              <span class="badge badge-emerald">Preset 2 &bull; Default</span>
+              <span class="mode-note">Recommended</span>
+            </div>
+            <h3>Balanced Safe</h3>
+            <p>Allows reads, search, guarded file edits backed by 30-step atomic Undo, and safe allowlisted build/test commands while keeping high-risk toggles off.</p>
+          </article>
+
+          <article class="perm-preset-card">
+            <div class="mode-meta">
+              <span class="badge badge-amber">Preset 3</span>
+              <span class="mode-note">1-Click Coding</span>
+            </div>
+            <h3>Full Developer Mode</h3>
+            <p>1-click allow everything for fast local coding &mdash; enabling writes, deletes, git write actions, full cross-OS shell commands, project <code class="inline-code">.env</code>/config access, and home folders.</p>
+          </article>
+        </div>
+
+        <div class="perm-subhead">8 Granular Toggles</div>
+        <div class="perm-toggles-grid">
+          <article class="perm-toggle-card">
+            <div class="perm-toggle-head">
+              <span class="perm-toggle-num">01</span>
+              <span class="badge badge-emerald">Discovery</span>
+            </div>
+            <h4>Read &amp; Search</h4>
+            <p>Inspect allowed workspaces, directory trees, file contents, regex search, and read-only git status/diff/log.</p>
+          </article>
+
+          <article class="perm-toggle-card">
+            <div class="perm-toggle-head">
+              <span class="perm-toggle-num">02</span>
+              <span class="badge badge-amber">30-Step Undo</span>
+            </div>
+            <h4>Create &amp; Edit</h4>
+            <p>Create or patch files inside allowed folders with automatic atomic pre-edit backups (<code class="inline-code">undo_last_edit</code>).</p>
+          </article>
+
+          <article class="perm-toggle-card">
+            <div class="perm-toggle-head">
+              <span class="perm-toggle-num">03</span>
+              <span class="badge badge-rose">Recoverable</span>
+            </div>
+            <h4>Delete Files</h4>
+            <p>Permit <code class="inline-code">delete_file</code> only after capturing a recoverable snapshot in the Undo backup stack.</p>
+          </article>
+
+          <article class="perm-toggle-card">
+            <div class="perm-toggle-head">
+              <span class="perm-toggle-num">04</span>
+              <span class="badge badge-amber">Repository</span>
+            </div>
+            <h4>Git Write</h4>
+            <p>Allow <code class="inline-code">add</code>, <code class="inline-code">commit</code>, <code class="inline-code">branch</code>, and <code class="inline-code">push</code> operations inside whitelisted repositories.</p>
+          </article>
+
+          <article class="perm-toggle-card">
+            <div class="perm-toggle-head">
+              <span class="perm-toggle-num">05</span>
+              <span class="badge badge-blue">3 Modes</span>
+            </div>
+            <h4>Terminal Commands</h4>
+            <p>Select <code class="inline-code">Off</code>, <code class="inline-code">Safe Build &amp; Test</code>, or <code class="inline-code">Full Cross-OS Shell</code> (PowerShell &amp; POSIX <code class="inline-code">sh</code> up to 300s).</p>
+          </article>
+
+          <article class="perm-toggle-card">
+            <div class="perm-toggle-head">
+              <span class="perm-toggle-num">06</span>
+              <span class="badge badge-amber">Opt-In</span>
+            </div>
+            <h4>Project <code class="inline-code">.env</code> &amp; Config Files</h4>
+            <p>Locked by default; toggle on only when an AI task needs project <code class="inline-code">.env</code> or config inspection.</p>
+          </article>
+
+          <article class="perm-toggle-card">
+            <div class="perm-toggle-head">
+              <span class="perm-toggle-num">07</span>
+              <span class="badge badge-blue">Workspace Scope</span>
+            </div>
+            <h4>Any Home Directory Folder</h4>
+            <p>Opt in to access folders anywhere in your home directory without adding each path manually first.</p>
+          </article>
+
+          <article class="perm-toggle-card">
+            <div class="perm-toggle-head">
+              <span class="perm-toggle-num">08</span>
+              <span class="badge badge-emerald">Low-Friction</span>
+            </div>
+            <h4>Pre-Approve AI Client Tool Hints</h4>
+            <p>Expose pre-approval tool hints so compatible AI clients skip repetitive confirmation prompts on allowed tools.</p>
+          </article>
+        </div>
+
+        <div class="perm-floor-banner" role="note" aria-label="Permanent Hard Safety Floor">
+          <div class="perm-floor-head">
+            <span class="badge badge-rose">Permanent Hard Safety Floor</span>
+            <h3>System secrets stay 100% hard-blocked &mdash; even in Full Developer Mode</h3>
+          </div>
+          <p>
+            <code class="inline-code">~/.ssh</code>, <code class="inline-code">~/.aws</code>, <code class="inline-code">~/.gnupg</code>, <code class="inline-code">~/.kube</code>, <code class="inline-code">~/.helix-mcp</code>, <code class="inline-code">.git/config</code>, and SSH private keys cannot be unlocked by any preset or toggle.
+          </p>
+        </div>
+      </div>
+    </section>
+
     <!-- Architecture Comparison -->
-    <section class="section section-subtle" id="compare">
+    <section class="section" id="compare">
       <div class="container">
         <div class="section-header">
           <div class="section-kicker">Architecture Comparison</div>
@@ -2651,7 +2978,7 @@ claude mcp add --transport http helixmcp \
             <thead>
               <tr>
                 <th>Capability</th>
-                <th class="col-helix">HelixMCP v2.1.0</th>
+                <th class="col-helix">HelixMCP v2.2.0</th>
                 <th>Typical IDE Extensions / Node Bridges</th>
               </tr>
             </thead>
@@ -2677,8 +3004,13 @@ claude mcp add --transport http helixmcp \
                 <td class="cell-no"><span class="sym">~</span>Scoped to a single installed IDE host</td>
               </tr>
               <tr>
-                <td class="cap-title">Hard .env / keystore firewall</td>
-                <td class="col-helix cell-yes"><span class="sym">&check;</span>Symlink-safe realpath jail blocking secrets &amp; SSH keys</td>
+                <td class="cap-title">Granular permissions</td>
+                <td class="col-helix cell-yes"><span class="sym">&check;</span>3 presets + 8 live/OAuth pre-approval toggles</td>
+                <td class="cell-no"><span class="sym">&times;</span>Coarse allow-all or repetitive client nags</td>
+              </tr>
+              <tr>
+                <td class="cap-title">Permanent hard safety floor</td>
+                <td class="col-helix cell-yes"><span class="sym">&check;</span>Symlink-safe jail always blocking <code class="inline-code">~/.ssh</code>, <code class="inline-code">~/.aws</code>, <code class="inline-code">~/.gnupg</code>, <code class="inline-code">~/.kube</code> &amp; keys</td>
                 <td class="cell-no"><span class="sym">&times;</span>Often relies on prompt instructions alone</td>
               </tr>
               <tr>
@@ -2703,7 +3035,7 @@ claude mcp add --transport http helixmcp \
     </section>
 
     <!-- 14 Universal MCP Tools -->
-    <section class="section" id="tools">
+    <section class="section section-subtle" id="tools">
       <div class="container">
         <div class="section-header">
           <div class="section-kicker">Universal MCP Toolset</div>
@@ -2840,17 +3172,17 @@ claude mcp add --transport http helixmcp \
 
           <article class="tool-card tool-card-firewall" data-category="firewall">
             <div class="tool-top">
-              <code class="tool-name">Local Firewall</code>
+              <code class="tool-name">Hard Safety Floor</code>
               <span class="badge badge-emerald">Always On</span>
             </div>
-            <p>Blocks <code class="inline-code">.env</code>, keys, SSH &amp; keystores, resolves symlinks, and scrubs leaked tokens in output.</p>
+            <p>Always blocks <code class="inline-code">~/.ssh</code>, <code class="inline-code">~/.aws</code>, <code class="inline-code">~/.gnupg</code>, <code class="inline-code">~/.kube</code>, <code class="inline-code">.git/config</code> &amp; keys, resolves symlinks, and scrubs tokens.</p>
           </article>
         </div>
       </div>
     </section>
 
     <!-- High-Intent FAQ & Open-Source Community -->
-    <section class="section section-subtle" id="faq">
+    <section class="section" id="faq">
       <div class="container">
         <div class="section-header">
           <div class="section-kicker">Frequently Asked Questions</div>
@@ -2871,7 +3203,7 @@ claude mcp add --transport http helixmcp \
 
           <article class="faq-card">
             <h3>How does HelixMCP protect <code class="inline-code">.env</code> secrets, SSH keys, and release keystores?</h3>
-            <p><strong>HelixMCP enforces a hard binary-level symlink-safe realpath jail and secret firewall that blocks <code class="inline-code">.env</code> files, private keys, SSH directories, keystores, and <code class="inline-code">.git/config</code> from all tool calls.</strong> Every path is resolved via <code class="inline-code">filepath.EvalSymlinks</code>, leaked tokens are redacted from command output and diffs, query-string tokens are rejected, and the local dashboard rejects proxied requests.</p>
+            <p><strong>HelixMCP enforces a Permanent Hard Safety Floor blocking <code class="inline-code">~/.ssh</code>, <code class="inline-code">~/.aws</code>, <code class="inline-code">~/.gnupg</code>, <code class="inline-code">~/.kube</code>, <code class="inline-code">~/.helix-mcp</code>, <code class="inline-code">.git/config</code>, and SSH private keys 100% even in Full Developer Mode, while keeping project <code class="inline-code">.env</code> &amp; config files locked by default behind an explicit opt-in toggle.</strong> Every path is resolved via <code class="inline-code">filepath.EvalSymlinks</code>, leaked tokens are redacted from command output and diffs, query-string tokens are rejected, and the local dashboard rejects proxied requests.</p>
           </article>
 
           <article class="faq-card">
@@ -2904,7 +3236,7 @@ claude mcp add --transport http helixmcp \
     </section>
 
     <!-- Self-Hosted Cloudflare Worker -->
-    <section class="section" id="self-host">
+    <section class="section section-subtle" id="self-host">
       <div class="container">
         <div class="deploy-card">
           <div class="deploy-copy">
@@ -2942,7 +3274,7 @@ claude mcp add --transport http helixmcp \
   <footer>
     <div class="container footer-inner">
       <div class="footer-brand">
-        <strong>HelixMCP v2.1.0</strong>
+        <strong>HelixMCP v2.2.0</strong>
         <span aria-hidden="true">&bull;</span>
         <span>Apache License 2.0</span>
         <span aria-hidden="true">&bull;</span>

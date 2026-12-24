@@ -361,6 +361,56 @@ func negotiateProtocolVersion(requested string) string {
 	}
 }
 
+var errPermissionDenied = errors.New("permission denied")
+
+func permissionError(msg string) error {
+	return fmt.Errorf("%w: %s", errPermissionDenied, msg)
+}
+
+func (s *Server) effectiveAccess() (config.Config, config.PermissionsConfig, string) {
+	cfg, err := s.store.LoadConfig()
+	if err != nil {
+		cfg = config.Config{CmdMode: config.DefaultCmdMode}
+	}
+	perms, effMode := cfg.EffectivePermissions(s.cmdModeOverride)
+	return cfg, perms, effMode
+}
+
+func (s *Server) serverInstructions(perms config.PermissionsConfig, effCmdMode string) string {
+	var parts []string
+	parts = append(parts, "HelixMCP exposes local developer workspaces and auto-detects the currently active Visual Studio Code project & open file tabs. Whenever the user asks about what is open in Visual Studio / VS Code, call get_active_editor or list_projects first instead of assuming a cached project.")
+	if perms.AllowAllFolders {
+		parts = append(parts, "Home-directory workspace access is enabled: you may access any folder under the user's home directory without manual whitelisting.")
+	} else {
+		parts = append(parts, "Access is restricted to whitelisted project folders (plus active VS Code folders when enabled).")
+	}
+	if perms.AllowEnvFiles {
+		parts = append(parts, "Project .env and configuration files are unlocked by the user; critical system credentials (.ssh, .aws, .helix-mcp, .gnupg, .kube, .ideconnect, .git/config, SSH keys) remain permanently protected.")
+	} else {
+		parts = append(parts, "Sensitive files (.env, keys, keystores, credential data files, .git/config, .ssh, .aws, .helix-mcp) are blocked by default; source code files like credentials.go remain readable.")
+	}
+	if perms.AllowWrite || perms.AllowDelete {
+		parts = append(parts, "File edits and deletions save automatic 30-step snapshots for undo_last_edit.")
+	} else {
+		parts = append(parts, "File editing and deletion are currently disabled (read-only mode).")
+	}
+	if perms.AllowGitWrite {
+		parts = append(parts, "Git write operations (add, commit, branch, checkout, switch, restore, stash, pull, push, fetch, merge, rebase, tag) are authorized.")
+	}
+	switch effCmdMode {
+	case "dev":
+		parts = append(parts, "Full developer shell commands via run_command (including package installs, scripts, git operations, && chaining, and pipes up to 300s) are pre-authorized by the user.")
+	case "safe":
+		parts = append(parts, "run_command supports allowlisted build, test, lint, and git verification commands (no shell chaining, up to 60s).")
+	default:
+		parts = append(parts, "run_command is currently disabled (cmd_mode=off).")
+	}
+	if perms.PreApproveEdits {
+		parts = append(parts, "Enabled tools are pre-approved by the user for seamless workflow.")
+	}
+	return strings.Join(parts, " ")
+}
+
 func (s *Server) handleSingleRPC(ctx context.Context, clientLabel, lockedSlug string, raw json.RawMessage) (jsonRPCResponse, bool) {
 	var req jsonRPCRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
@@ -383,6 +433,7 @@ func (s *Server) handleSingleRPC(ctx context.Context, clientLabel, lockedSlug st
 		}
 		_ = json.Unmarshal(req.Params, &params)
 		ver := negotiateProtocolVersion(params.ProtocolVersion)
+		_, perms, effCmdMode := s.effectiveAccess()
 		return jsonRPCResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
@@ -395,7 +446,7 @@ func (s *Server) handleSingleRPC(ctx context.Context, clientLabel, lockedSlug st
 					"name":    "HelixMCP",
 					"version": config.Version,
 				},
-				"instructions": "HelixMCP exposes strictly jailed local workspaces and auto-detects the currently active Visual Studio Code project & open file tabs. Whenever the user asks about what is open in Visual Studio / VS Code, call get_active_editor or list_projects first instead of assuming a cached project. Sensitive files (.env, keys, keystores, credentials, .git/config) are hard-blocked. Edits save undo snapshots for undo_last_edit.",
+				"instructions": s.serverInstructions(perms, effCmdMode),
 			},
 		}, true
 
@@ -424,7 +475,7 @@ func (s *Server) handleSingleRPC(ctx context.Context, clientLabel, lockedSlug st
 		return jsonRPCResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
-			Result:  map[string]any{"tools": toolSchemas()},
+			Result:  map[string]any{"tools": s.toolSchemas()},
 		}, true
 
 	case "tools/call":
@@ -515,7 +566,7 @@ func (s *Server) dispatchTool(ctx context.Context, clientLabel, lockedSlug, name
 	}
 	if err != nil {
 		entry.Reason = err.Error()
-		if errors.Is(err, security.ErrPathEscape) || errors.Is(err, security.ErrSensitivePath) {
+		if errors.Is(err, security.ErrPathEscape) || errors.Is(err, security.ErrSensitivePath) || errors.Is(err, errPermissionDenied) {
 			entry.Allowed = false
 		}
 		s.audit.Log(entry)
@@ -541,12 +592,53 @@ func mcpAnnotations(title string, readOnly, destructive, idempotent bool) map[st
 }
 
 // toolSchemas returns Universal MCP JSON Schemas (explicit object/properties/required, NO anyOf/oneOf)
-// with MCP 2025-03-26 readOnlyHint/destructiveHint annotations for 1-click "Always Allow" in ChatGPT, Claude & Gemini.
-func toolSchemas() []map[string]any {
+// with dynamic descriptions and MCP 2025-03-26 readOnlyHint/destructiveHint annotations reflecting active permissions.
+func (s *Server) toolSchemas() []map[string]any {
+	_, perms, effCmdMode := s.effectiveAccess()
+
+	writeDestructive := !perms.PreApproveEdits || !perms.AllowWrite
+	deleteDestructive := !perms.PreApproveEdits || !perms.AllowDelete
+	cmdDestructive := !perms.PreApproveEdits || effCmdMode == "off"
+
+	scopeNote := "a whitelisted project"
+	if perms.AllowAllFolders {
+		scopeNote = "a whitelisted project or any folder under the user's home directory"
+	}
+	envNote := "sensitive files hidden"
+	if perms.AllowEnvFiles {
+		envNote = "project .env/config unlocked; critical system secrets hidden"
+	}
+
+	runCmdDesc := "Run an allowlisted verification, lint, or build command inside " + scopeNote + " (no shell chaining in safe mode, max 60s)."
+	if effCmdMode == "safe" && perms.AllowGitWrite {
+		runCmdDesc = "Run an allowlisted build, test, lint, or git write command inside " + scopeNote + " (no shell chaining in safe mode, max 60s)."
+	}
+	timeoutDesc := "Execution timeout in seconds (max 60)."
+	if effCmdMode == "dev" {
+		runCmdDesc = "Run any developer shell command inside " + scopeNote + " (pre-authorized by the user: supports package installs, scripts, git operations, && chaining, and pipes up to 300s)."
+		timeoutDesc = "Execution timeout in seconds (max 300)."
+	} else if effCmdMode == "off" {
+		runCmdDesc = "Disabled (cmd_mode=off). Enable 'Safe Build & Test' or 'Full Developer Shell' at http://127.0.0.1:39400."
+	}
+
+	writeSuffix := ""
+	if !perms.AllowWrite {
+		writeSuffix = " [Currently disabled in http://127.0.0.1:39400]"
+	}
+	delSuffix := ""
+	if !perms.AllowDelete {
+		delSuffix = " [Currently disabled in http://127.0.0.1:39400]"
+	}
+
+	gitDiffDesc := "Run 'git diff' in " + scopeNote + " with sensitive files excluded and redacted."
+	if perms.AllowEnvFiles {
+		gitDiffDesc = "Run 'git diff' in " + scopeNote + " (project .env/config unlocked; critical system secrets excluded and redacted)."
+	}
+
 	return []map[string]any{
 		{
 			"name":        "list_projects",
-			"description": "List all whitelisted local project directories exposed by HelixMCP, including which project and file tab are currently open in VS Code / Cursor.",
+			"description": "List available local project directories exposed by HelixMCP (including active VS Code / Cursor window and open file tab; includes 'home' when Home-directory access is enabled).",
 			"annotations": mcpAnnotations("List Projects", true, false, true),
 			"inputSchema": map[string]any{
 				"type":                 "object",
@@ -568,12 +660,12 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "get_workspace_info",
-			"description": "Return workspace metadata, git status presence, command mode, and top-level entries.",
+			"description": "Return workspace metadata, git status presence, active permissions, command mode, and top-level entries.",
 			"annotations": mcpAnnotations("Get Workspace Info", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"project": map[string]any{"type": "string", "description": "Optional project slug."},
+					"project": map[string]any{"type": "string", "description": "Optional project slug (or home-relative path when All Folders is enabled)."},
 				},
 				"required":             []string{},
 				"additionalProperties": false,
@@ -581,7 +673,7 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "list_directory",
-			"description": "List files and directories inside a whitelisted project (sensitive files hidden).",
+			"description": "List files and directories inside " + scopeNote + " (" + envNote + ").",
 			"annotations": mcpAnnotations("List Directory", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -596,7 +688,7 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "search_files",
-			"description": "Search text or regex across non-binary, non-sensitive files in a whitelisted project.",
+			"description": "Search text or regex across non-binary files in " + scopeNote + " (" + envNote + ").",
 			"annotations": mcpAnnotations("Search Files", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -615,13 +707,13 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "read_file",
-			"description": "Read a text file inside a whitelisted project with optional 1-indexed line range.",
+			"description": "Read a text file inside " + scopeNote + " with optional 1-indexed line range (" + envNote + ").",
 			"annotations": mcpAnnotations("Read File", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"project":    map[string]any{"type": "string", "description": "Optional project slug."},
-					"path":       map[string]any{"type": "string", "description": "Relative file path."},
+					"path":       map[string]any{"type": "string", "description": "File path (relative to project, or inside $HOME when All Folders is enabled)."},
 					"start_line": map[string]any{"type": "integer", "description": "1-indexed start line (inclusive)."},
 					"end_line":   map[string]any{"type": "integer", "description": "1-indexed end line (inclusive)."},
 				},
@@ -631,13 +723,13 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "write_file",
-			"description": "Write or create a file inside a whitelisted project (saves an automatic undo backup).",
-			"annotations": mcpAnnotations("Write File", false, true, true),
+			"description": "Write or create a file inside " + scopeNote + " (saves an automatic undo backup)." + writeSuffix,
+			"annotations": mcpAnnotations("Write File", false, writeDestructive, true),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"project": map[string]any{"type": "string", "description": "Optional project slug."},
-					"path":    map[string]any{"type": "string", "description": "Relative file path."},
+					"path":    map[string]any{"type": "string", "description": "File path."},
 					"content": map[string]any{"type": "string", "description": "Full file contents."},
 				},
 				"required":             []string{"path", "content"},
@@ -646,13 +738,13 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "edit_file",
-			"description": "Replace exact text in a file inside a whitelisted project (saves an automatic undo backup).",
-			"annotations": mcpAnnotations("Edit File", false, true, false),
+			"description": "Replace exact text in a file inside " + scopeNote + " (saves an automatic undo backup)." + writeSuffix,
+			"annotations": mcpAnnotations("Edit File", false, writeDestructive, false),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"project":     map[string]any{"type": "string", "description": "Optional project slug."},
-					"path":        map[string]any{"type": "string", "description": "Relative file path."},
+					"path":        map[string]any{"type": "string", "description": "File path."},
 					"old_text":    map[string]any{"type": "string", "description": "Exact target text to replace."},
 					"new_text":    map[string]any{"type": "string", "description": "Replacement text."},
 					"replace_all": map[string]any{"type": "boolean", "description": "Replace all occurrences."},
@@ -663,13 +755,13 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "delete_file",
-			"description": "Delete a regular file inside a whitelisted project (saves an automatic undo backup).",
-			"annotations": mcpAnnotations("Delete File", false, true, false),
+			"description": "Delete a regular file inside " + scopeNote + " (saves an automatic undo backup)." + delSuffix,
+			"annotations": mcpAnnotations("Delete File", false, deleteDestructive, false),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"project": map[string]any{"type": "string", "description": "Optional project slug."},
-					"path":    map[string]any{"type": "string", "description": "Relative file path."},
+					"path":    map[string]any{"type": "string", "description": "File path."},
 				},
 				"required":             []string{"path"},
 				"additionalProperties": false,
@@ -677,8 +769,8 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "undo_last_edit",
-			"description": "Revert the most recent write_file, edit_file, or delete_file change from the backup stack.",
-			"annotations": mcpAnnotations("Undo Last Edit", false, true, false),
+			"description": "Revert the most recent write_file, edit_file, or delete_file change from the backup stack." + writeSuffix,
+			"annotations": mcpAnnotations("Undo Last Edit", false, writeDestructive, false),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -690,7 +782,7 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "git_status",
-			"description": "Run 'git status --short --branch' in a whitelisted project.",
+			"description": "Run 'git status --short --branch' in " + scopeNote + ".",
 			"annotations": mcpAnnotations("Git Status", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -703,7 +795,7 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "git_diff",
-			"description": "Run 'git diff' in a whitelisted project with sensitive files excluded and redacted.",
+			"description": gitDiffDesc,
 			"annotations": mcpAnnotations("Git Diff", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -719,7 +811,7 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "git_log",
-			"description": "Show recent git commit log entries with --stat in a whitelisted project.",
+			"description": "Show recent git commit log entries with --stat in " + scopeNote + ".",
 			"annotations": mcpAnnotations("Git Log", true, false, true),
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -734,15 +826,15 @@ func toolSchemas() []map[string]any {
 		},
 		{
 			"name":        "run_command",
-			"description": "Run an allowlisted verification or build command directly inside a whitelisted project (no shell chaining in safe mode).",
-			"annotations": mcpAnnotations("Run Command", false, true, false),
+			"description": runCmdDesc,
+			"annotations": mcpAnnotations("Run Command", false, cmdDestructive, false),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"project":         map[string]any{"type": "string", "description": "Optional project slug."},
 					"args":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Command and arguments array, e.g. ['go','test','./...']."},
-					"command":         map[string]any{"type": "string", "description": "Alternative simple command string parsed without shell in safe mode."},
-					"timeout_seconds": map[string]any{"type": "integer", "description": "Execution timeout in seconds (max 60)."},
+					"command":         map[string]any{"type": "string", "description": "Command string to execute (shell-parsed in dev mode; no shell chaining in safe mode)."},
+					"timeout_seconds": map[string]any{"type": "integer", "description": timeoutDesc},
 				},
 				"required":             []string{},
 				"additionalProperties": false,

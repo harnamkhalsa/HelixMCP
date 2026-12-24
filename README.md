@@ -1,8 +1,8 @@
-![HelixMCP v2.1.0 — Connect Local Codebases to Gemini, ChatGPT & Claude in 10 Seconds](docs/og-card.png)
+![HelixMCP v2.2.0 — Connect Local Codebases to Gemini, ChatGPT & Claude in 10 Seconds](docs/og-card.png)
 
-# HelixMCP v2.1.0
+# HelixMCP v2.2.0
 
-**Free, open-source, zero-dependency Pure-Go local MCP server (~11 MB RAM)** connecting local codebases to **Google Gemini**, **ChatGPT**, **Claude**, **Cursor**, **VS Code**, and **CLI AI agents** in 10 seconds — with automatic active tab sync, a hard `.env`/keystore firewall, 30-step undo backups, and 5 free zero-terminal tunnel modes.
+**Free, open-source, zero-dependency Pure-Go local MCP server (~11 MB RAM)** connecting local codebases to **Google Gemini**, **ChatGPT**, **Claude**, **Cursor**, **VS Code**, and **CLI AI agents** in 10 seconds — with automatic active tab sync, a Granular Permissions & Pre-Approval Control Center, a permanent hard secret safety floor, 30-step undo backups, and 5 free zero-terminal tunnel modes.
 
 [![Latest Release](https://img.shields.io/github/v/release/harnamkhalsa/HelixMCP?color=10b981&label=release)](https://github.com/harnamkhalsa/HelixMCP/releases/latest)
 [![Go 1.27](https://img.shields.io/badge/Go-1.27%20Pure%20Stdlib-00ADD8?logo=go&logoColor=white)](go.mod)
@@ -16,20 +16,44 @@
 
 ## Why HelixMCP?
 
-| Feature | HelixMCP v2.1.0 | Typical IDE Extensions / Node Bridges |
+| Feature | HelixMCP v2.2.0 | Typical IDE Extensions / Node Bridges |
 | :--- | :--- | :--- |
 | **Dependencies** | **0 npm / 0 third-party Go packages** (Pure Go 1.27 stdlib) | Hundreds of transitive npm packages |
 | **Memory Footprint** | **~11 MB RAM** single static binary | 250–600 MB Node/Electron overhead |
 | **IDE Independence** | **Works without any VS Code extension** | Requires IDE plugin installation |
 | **Active Editor Sync** | **Auto-detects VS Code / Antigravity active folder & open tabs** | Locked to a single IDE window |
-| **Secret Firewall** | **Hard symlink-safe jail** blocking `.env`, keys, SSH, keystores | Prompt-level rules only |
+| **Granular Permissions** | **3 presets + 8 live/OAuth pre-approval toggles** | Coarse all-or-nothing prompts |
+| **Secret Safety Floor** | **Permanent hard jail** blocking `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `.git/config`, keys | Prompt-level rules only |
 | **Undo Safety** | **30-step atomic pre-edit backup stack** (`undo_last_edit`) | Manual git recovery |
 | **Connectivity** | **5 free tunnel modes** (Cloud Relay, Self-Hosted Worker, Dev Tunnels, Quick Tunnel, Custom Domain) | Local stdio only or paid relays |
 | **Private Cloud Relay** | **1-click Cloudflare Worker** (SQLite Durable Object + WebSocket Hibernation) | Not included |
 
 ---
 
-## 5 Free Connection Modes (v2.1.0 Zero-Terminal Experience)
+## Granular Permissions & Pre-Approval Control Center (New in v2.2.0)
+
+Pre-select exactly what connected AI models (**Gemini**, **ChatGPT**, **Claude**, **Cursor**, **CLI**) are allowed to do — either **live inside the Local Web Dashboard (`http://127.0.0.1:39400/`)** with zero restart OR **up front on the OAuth `Authorize MCP Access` consent screen** when connecting:
+
+### 1-Click Presets
+- **`Read-Only`** — Restricts clients to workspace discovery, file reads, search, and read-only git inspection.
+- **`Balanced Safe` *(Default)*** — Enables reads, search, guarded edits (with 30-step Undo), and safe build/test commands while keeping destructive/broad options off.
+- **`Full Developer Mode`** — 1-click allow everything for full-speed coding, git writes, cross-OS terminal execution, project `.env`/config access, and home-directory browsing.
+
+### 8 Granular Toggles
+1. **Read & Search** — Inspect whitelisted workspaces, directory listings, file contents, and regex/text search.
+2. **Create & Edit** — Create or edit files protected by the 30-step atomic Undo backup stack.
+3. **Delete Files** — Remove files safely after capturing a recoverable Undo snapshot.
+4. **Git Write** — Run `add`, `commit`, `branch`, and `push` inside whitelisted repositories.
+5. **Terminal Commands** — Choose **`Off`**, **`Safe Build & Test`**, or **`Full Cross-OS Shell`** (PowerShell & POSIX `sh` up to 300s).
+6. **Project `.env` & Config Files** — Explicit opt-in toggle when a local coding session needs access to project `.env` or config files.
+7. **Any Home Directory Folder** — Opt-in access across folders in your home directory without re-running `init`.
+8. **Pre-Approve AI Client Tool Hints** — Advertise pre-approved permissions up front so compatible AI clients skip repetitive confirmation prompts.
+
+> **Permanent Hard Safety Floor:** System secrets (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.helix-mcp`, `.git/config`, and SSH private keys) remain **100% hard-blocked** at the binary firewall layer — even in **Full Developer Mode**.
+
+---
+
+## 5 Free Connection Modes (v2.2.0 Zero-Terminal Experience)
 
 Both `devtunnel` (Mode 3) and `cloudflared` (Modes 4 & 5) are now **auto-downloaded for your OS automatically** with **1-Click GitHub / Microsoft / Cloudflare browser sign-in directly inside the Local Web Dashboard** (`http://127.0.0.1:39400`) — zero manual CLI downloads or terminal commands needed!
 
@@ -212,7 +236,7 @@ All schemas are strictly typed for Google Gemini Developer Mode, ChatGPT, Claude
 ## Security Model
 
 1. **Symlink-Safe Realpath Jail:** Every file path is resolved via `filepath.EvalSymlinks` and verified to stay strictly inside a whitelisted project root.
-2. **Hard Sensitive-File Firewall:** `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `export_presets.cfg`, `~/.ssh/*`, `~/.aws/*`, `.git/config`, and credential files are blocked from reads, writes, searches, and listings.
+2. **Permanent Hard Safety Floor & Opt-In Firewall:** System secrets (`~/.ssh/*`, `~/.aws/*`, `~/.gnupg/*`, `~/.kube/*`, `~/.helix-mcp/*`, `.git/config`, SSH private keys, `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `export_presets.cfg`) remain **100% hard-blocked** even in `Full Developer Mode`. Project `.env` and config files are blocked by default and require explicit opt-in via the **Project `.env` & Config Files** toggle.
 3. **Secret Redaction & No Query Tokens:** Command output and errors scrub leaked Bearer tokens, AWS keys, and private keys; tokens in URL query parameters are rejected (`Authorization: Bearer` header only).
 4. **30-Step Atomic Undo Backup:** Every `write_file`, `edit_file`, and `delete_file` operation captures a snapshot under `~/.helix-mcp/backups/` (or `%USERPROFILE%\.helix-mcp\backups\`) before touching disk.
 5. **OAuth 2.1 + PKCE (`S256`):** Supports RFC 9728 Protected Resource Metadata, RFC 8414 Authorization Server Metadata, Dynamic Client Registration, and prefix-aware relay paths (`/u/<handle>/...`).

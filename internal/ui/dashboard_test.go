@@ -87,6 +87,7 @@ func TestDashboardLoopbackAndCSRFProtection(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/ui/token", ""},
 		{http.MethodPost, "/api/ui/mode", `{"mode":"quick"}`},
+		{http.MethodPost, "/api/ui/permissions", `{"preset":"full"}`},
 		{http.MethodPost, "/api/ui/revoke-all", `{}`},
 		{http.MethodPost, "/api/ui/vscode/toggle", `{"enabled":false}`},
 		{http.MethodPost, "/api/ui/devtunnel/login", `{"provider":"github"}`},
@@ -186,7 +187,7 @@ func TestDashboardV21StateAndLoginValidation(t *testing.T) {
 		}
 	}
 
-	// Verify /api/ui/state returns v2.1.0 fields.
+	// Verify /api/ui/state returns v2.2.0 fields.
 	stReq := httptest.NewRequest(http.MethodGet, "/api/ui/state", nil)
 	stReq.RemoteAddr = "127.0.0.1:51235"
 	stRR := httptest.NewRecorder()
@@ -198,8 +199,14 @@ func TestDashboardV21StateAndLoginValidation(t *testing.T) {
 	if err := json.Unmarshal(stRR.Body.Bytes(), &st); err != nil {
 		t.Fatalf("decode state: %v", err)
 	}
-	if st["version"] != "2.1.0" {
-		t.Fatalf("expected version 2.1.0, got %v", st["version"])
+	if st["version"] != "2.2.0" {
+		t.Fatalf("expected version 2.2.0, got %v", st["version"])
+	}
+	if st["cmd_mode"] != "safe" {
+		t.Fatalf("expected default cmd_mode safe, got %v", st["cmd_mode"])
+	}
+	if perms, ok := st["permissions"].(map[string]any); !ok || perms["preset"] != "balanced" {
+		t.Fatalf("expected default balanced permissions object, got %v", st["permissions"])
 	}
 	wantOSArch := runtime.GOOS + "/" + runtime.GOARCH
 	if st["os_arch"] != wantOSArch {
@@ -225,8 +232,8 @@ func TestDashboardV21StateAndLoginValidation(t *testing.T) {
 		t.Fatalf("expected 400 for invalid provider, got %d %s", badRR.Code, badRR.Body.String())
 	}
 
-	// Verify proxied/relay requests to new login routes return 403 LOOPBACK_ONLY.
-	for _, path := range []string{"/api/ui/devtunnel/login", "/api/ui/devtunnel/logout", "/api/ui/cloudflare/login"} {
+	// Verify proxied/relay requests to new login and permissions routes return 403 LOOPBACK_ONLY.
+	for _, path := range []string{"/api/ui/devtunnel/login", "/api/ui/devtunnel/logout", "/api/ui/cloudflare/login", "/api/ui/permissions"} {
 		preq := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
 		preq.RemoteAddr = "127.0.0.1:51235"
 		preq.Header.Set("X-Helix-Relay", "1")
@@ -236,5 +243,71 @@ func TestDashboardV21StateAndLoginValidation(t *testing.T) {
 		if prr.Code != http.StatusForbidden || !strings.Contains(prr.Body.String(), "LOOPBACK_ONLY") {
 			t.Fatalf("%s proxy block failed: %d %s", path, prr.Code, prr.Body.String())
 		}
+	}
+}
+
+func TestDashboardPermissionsAPI(t *testing.T) {
+	store, dash, _ := setupTestDashboard(t)
+
+	getReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	getReq.RemoteAddr = "127.0.0.1:51236"
+	getRR := httptest.NewRecorder()
+	dash.ServeHTTP(getRR, getReq)
+	html := getRR.Body.String()
+	for _, want := range []string{
+		"Permissions &amp; AI Capabilities",
+		"Full Developer Access — Allow All",
+		"Full Developer Shell (npm/pip/go/git/scripts)",
+		"Project .env &amp; Config Files",
+		"Any Folder in Home Directory",
+		"Pre-Approve Tools for Gemini / ChatGPT / Claude",
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("dashboard HTML missing %q", want)
+		}
+	}
+	m := csrfMetaRe.FindStringSubmatch(html)
+	if len(m) < 2 {
+		t.Fatalf("CSRF meta token missing")
+	}
+	csrf := m[1]
+
+	postPerms := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/ui/permissions", strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:51236"
+		req.Header.Set("X-Helix-CSRF", csrf)
+		rr := httptest.NewRecorder()
+		dash.ServeHTTP(rr, req)
+		return rr
+	}
+
+	// 1. Preset "full" updates config.json immediately.
+	rr := postPerms(`{"preset":"full"}`)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"preset":"full"`) || !strings.Contains(rr.Body.String(), `"cmd_mode":"dev"`) {
+		t.Fatalf("full preset failed: %d %s", rr.Code, rr.Body.String())
+	}
+	raw, _ := store.LoadRawConfig()
+	if perms, mode := raw.EffectivePermissions(""); perms.Preset != "full" || mode != "dev" || !perms.AllowEnvFiles || !perms.AllowAllFolders {
+		t.Fatalf("unexpected persisted full perms: %+v mode=%s", perms, mode)
+	}
+
+	// 2. Explicit field toggle switches preset to "custom".
+	rr = postPerms(`{"allow_env_files":false}`)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"preset":"custom"`) {
+		t.Fatalf("custom toggle failed: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// 3. Preset "readonly" switches cmd_mode to "off" and disables writes.
+	rr = postPerms(`{"preset":"readonly"}`)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"preset":"readonly"`) || !strings.Contains(rr.Body.String(), `"cmd_mode":"off"`) {
+		t.Fatalf("readonly preset failed: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// 4. Reject invalid preset and invalid cmd_mode with 400.
+	if rr := postPerms(`{"preset":"bogus"}`); rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid preset, got %d", rr.Code)
+	}
+	if rr := postPerms(`{"cmd_mode":"root"}`); rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid cmd_mode, got %d", rr.Code)
 	}
 }

@@ -33,14 +33,17 @@ var (
 		regexp.MustCompile(`(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}`),
 	}
 
-	blockedDirSegments = map[string]bool{
+	criticalDirSegments = map[string]bool{
 		".ssh":        true,
 		".aws":        true,
 		".helix-mcp":  true,
 		".gnupg":      true,
 		".kube":       true,
 		".ideconnect": true,
-		"keystores":   true,
+	}
+
+	projectSecretDirSegments = map[string]bool{
+		"keystores": true,
 	}
 
 	envAllowExamples = map[string]bool{
@@ -66,11 +69,75 @@ var (
 		".keystore",
 		".tfstate",
 	}
+
+	sourceCodeExts = map[string]bool{
+		".go":     true,
+		".ts":     true,
+		".tsx":    true,
+		".js":     true,
+		".jsx":    true,
+		".mjs":    true,
+		".cjs":    true,
+		".py":     true,
+		".php":    true,
+		".dart":   true,
+		".cs":     true,
+		".java":   true,
+		".kt":     true,
+		".swift":  true,
+		".rs":     true,
+		".c":      true,
+		".cpp":    true,
+		".h":      true,
+		".hpp":    true,
+		".gd":     true,
+		".rb":     true,
+		".html":   true,
+		".css":    true,
+		".scss":   true,
+		".vue":    true,
+		".svelte": true,
+		".md":     true,
+		".sql":    true,
+		".sh":     true,
+		".ps1":    true,
+	}
 )
 
 // GitDiffExcludePathspecs returns git pathspec exclusions matching blocked sensitive files.
 func GitDiffExcludePathspecs() []string {
-	return []string{
+	return GitDiffExcludePathspecsWithOptions(false)
+}
+
+// GitDiffExcludePathspecsWithOptions returns git pathspec exclusions honoring allowEnvFiles.
+// Critical system secret paths always stay excluded even when allowEnvFiles is true.
+func GitDiffExcludePathspecsWithOptions(allowEnvFiles bool) []string {
+	critical := []string{
+		":(exclude,glob)**/id_rsa*",
+		":(exclude,glob)id_rsa*",
+		":(exclude,glob)**/id_ed25519*",
+		":(exclude,glob)id_ed25519*",
+		":(exclude,glob)**/id_ecdsa*",
+		":(exclude,glob)id_ecdsa*",
+		":(exclude,glob)**/id_dsa*",
+		":(exclude,glob)id_dsa*",
+		":(exclude,glob)**/.ssh/**",
+		":(exclude,glob).ssh/**",
+		":(exclude,glob)**/.aws/**",
+		":(exclude,glob).aws/**",
+		":(exclude,glob)**/.helix-mcp/**",
+		":(exclude,glob).helix-mcp/**",
+		":(exclude,glob)**/.gnupg/**",
+		":(exclude,glob).gnupg/**",
+		":(exclude,glob)**/.kube/**",
+		":(exclude,glob).kube/**",
+		":(exclude,glob)**/.ideconnect/**",
+		":(exclude,glob).ideconnect/**",
+	}
+	if allowEnvFiles {
+		return critical
+	}
+	projectSecrets := []string{
 		":(exclude,glob)**/.env",
 		":(exclude,glob).env",
 		":(exclude,glob)**/*.env.*",
@@ -91,48 +158,65 @@ func GitDiffExcludePathspecs() []string {
 		":(exclude,glob)*.tfstate",
 		":(exclude,glob)**/*.tfstate.*",
 		":(exclude,glob)*.tfstate.*",
-		":(exclude,glob)**/id_rsa*",
-		":(exclude,glob)id_rsa*",
-		":(exclude,glob)**/id_ed25519*",
-		":(exclude,glob)id_ed25519*",
-		":(exclude,glob)**/id_ecdsa*",
-		":(exclude,glob)id_ecdsa*",
-		":(exclude,glob)**/id_dsa*",
-		":(exclude,glob)id_dsa*",
 		":(exclude,glob)**/*secret*.json",
 		":(exclude,glob)*secret*.json",
-		":(exclude,glob)**/*credential*",
-		":(exclude,glob)*credential*",
+		":(exclude,glob)**/*credential*.json",
+		":(exclude,glob)*credential*.json",
+		":(exclude,glob)**/*credential*.txt",
+		":(exclude,glob)*credential*.txt",
+		":(exclude,glob)**/*credential*.yml",
+		":(exclude,glob)*credential*.yml",
+		":(exclude,glob)**/*credential*.yaml",
+		":(exclude,glob)*credential*.yaml",
+		":(exclude,glob)**/*credential*.ini",
+		":(exclude,glob)*credential*.ini",
+		":(exclude,glob)**/*credential*.cfg",
+		":(exclude,glob)*credential*.cfg",
+		":(exclude,glob)**/*credential*.toml",
+		":(exclude,glob)*credential*.toml",
+		":(exclude,glob)**/*credential*.xml",
+		":(exclude,glob)*credential*.xml",
+		":(exclude,glob)**/credentials",
+		":(exclude,glob)credentials",
+		":(exclude,glob)**/*_credentials",
+		":(exclude,glob)*_credentials",
+		":(exclude,glob)**/.credentials",
+		":(exclude,glob).credentials",
 		":(exclude,glob)**/service-account*.json",
 		":(exclude,glob)service-account*.json",
 		":(exclude,glob)**/service_account*.json",
 		":(exclude,glob)service_account*.json",
+		":(exclude,glob)**/export_presets.cfg",
+		":(exclude,glob)export_presets.cfg",
+		":(exclude,glob)**/keystores/**",
+		":(exclude,glob)keystores/**",
 		":(exclude,glob)**/.npmrc",
 		":(exclude,glob).npmrc",
 		":(exclude,glob)**/.pypirc",
 		":(exclude,glob).pypirc",
 		":(exclude,glob)**/.netrc",
 		":(exclude,glob).netrc",
-		":(exclude,glob)**/.ssh/**",
-		":(exclude,glob).ssh/**",
-		":(exclude,glob)**/.aws/**",
-		":(exclude,glob).aws/**",
-		":(exclude,glob)**/.helix-mcp/**",
-		":(exclude,glob).helix-mcp/**",
+		":(exclude,glob)**/.htpasswd",
+		":(exclude,glob).htpasswd",
 	}
+	return append(projectSecrets, critical...)
 }
 
-// IsSensitivePath checks whether a relative or slash-normalized path is hard-blocked.
-func IsSensitivePath(relPath string) bool {
+func splitNormalizedPath(relPath string) []string {
+	norm := strings.ToLower(filepath.ToSlash(filepath.Clean(relPath)))
+	norm = strings.TrimPrefix(norm, "./")
+	return strings.Split(norm, "/")
+}
+
+// IsCriticalSystemPath reports whether relPath targets a permanent critical secret path
+// that is NEVER unlocked even when allowEnvFiles is enabled.
+func IsCriticalSystemPath(relPath string) bool {
 	if relPath == "" || relPath == "." {
 		return false
 	}
-	norm := strings.ToLower(filepath.ToSlash(filepath.Clean(relPath)))
-	norm = strings.TrimPrefix(norm, "./")
-	parts := strings.Split(norm, "/")
-
+	parts := splitNormalizedPath(relPath)
 	for i, seg := range parts {
-		if blockedDirSegments[seg] {
+		if criticalDirSegments[seg] {
 			return true
 		}
 		if seg == ".git" && i+1 < len(parts) {
@@ -140,6 +224,38 @@ func IsSensitivePath(relPath string) bool {
 			if next == "config" || next == "credentials" {
 				return true
 			}
+		}
+	}
+	base := parts[len(parts)-1]
+	if strings.HasPrefix(base, "id_rsa") || strings.HasPrefix(base, "id_ed25519") ||
+		strings.HasPrefix(base, "id_ecdsa") || strings.HasPrefix(base, "id_dsa") {
+		return true
+	}
+	return false
+}
+
+// IsSensitivePath checks whether a relative or slash-normalized path is blocked under default options.
+func IsSensitivePath(relPath string) bool {
+	return IsSensitivePathWithOptions(relPath, false)
+}
+
+// IsSensitivePathWithOptions checks whether a relative or slash-normalized path is blocked.
+// Critical system secret paths remain blocked even when allowEnvFiles is true.
+// Regular source code files are never blocked solely because their filename contains "credential".
+func IsSensitivePathWithOptions(relPath string, allowEnvFiles bool) bool {
+	if relPath == "" || relPath == "." {
+		return false
+	}
+	if IsCriticalSystemPath(relPath) {
+		return true
+	}
+	if allowEnvFiles {
+		return false
+	}
+	parts := splitNormalizedPath(relPath)
+	for _, seg := range parts {
+		if projectSecretDirSegments[seg] {
+			return true
 		}
 	}
 
@@ -161,11 +277,8 @@ func IsSensitivePath(relPath string) bool {
 	if strings.Contains(base, ".tfstate.") {
 		return true
 	}
-	if strings.HasPrefix(base, "id_rsa") || strings.HasPrefix(base, "id_ed25519") ||
-		strings.HasPrefix(base, "id_ecdsa") || strings.HasPrefix(base, "id_dsa") {
-		return true
-	}
-	if strings.Contains(base, "credential") {
+	ext := strings.ToLower(filepath.Ext(base))
+	if strings.Contains(base, "credential") && !sourceCodeExts[ext] {
 		return true
 	}
 	if strings.Contains(base, "secret") && strings.HasSuffix(base, ".json") {
@@ -210,10 +323,16 @@ func ResolveProjectRoot(root string) (string, error) {
 	return real, nil
 }
 
-// ResolveSafePath resolves userPath relative to projectRoot, enforces realpath containment,
-// blocks symlink escapes (including dangling symlinks), and enforces the sensitive path firewall.
+// ResolveSafePath resolves userPath relative to projectRoot with default sensitive-file blocking.
 // Returns (realRoot, resolvedAbsPath, relSlashPath, error).
 func ResolveSafePath(projectRoot, userPath string) (string, string, string, error) {
+	return ResolveSafePathWithOptions(projectRoot, userPath, false)
+}
+
+// ResolveSafePathWithOptions resolves userPath relative to projectRoot, enforces realpath containment,
+// blocks symlink escapes (including dangling symlinks), and enforces the two-tier sensitive path firewall.
+// Returns (realRoot, resolvedAbsPath, relSlashPath, error).
+func ResolveSafePathWithOptions(projectRoot, userPath string, allowEnvFiles bool) (string, string, string, error) {
 	if strings.ContainsRune(userPath, 0) {
 		return "", "", "", ErrInvalidPath
 	}
@@ -242,7 +361,7 @@ func ResolveSafePath(projectRoot, userPath string) (string, string, string, erro
 	if err != nil {
 		return "", "", "", ErrPathEscape
 	}
-	if IsSensitivePath(lexicalRel) {
+	if IsSensitivePathWithOptions(lexicalRel, allowEnvFiles) {
 		return "", "", "", ErrSensitivePath
 	}
 
@@ -283,7 +402,7 @@ func ResolveSafePath(projectRoot, userPath string) (string, string, string, erro
 	if err != nil {
 		return "", "", "", ErrPathEscape
 	}
-	if IsSensitivePath(resolvedRel) {
+	if IsSensitivePathWithOptions(resolvedRel, allowEnvFiles) {
 		return "", "", "", ErrSensitivePath
 	}
 

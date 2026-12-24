@@ -1,9 +1,11 @@
 package oauth
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -25,10 +27,15 @@ const (
 	maxTokenBody       = 64 * 1024
 	maxAuthorizeBody   = 16 * 1024
 	defaultScope       = "mcp:tools"
-	authorizeCSP       = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://127.0.0.1:* http://localhost:*; frame-ancestors 'none'"
 	maxRedirectURIs    = 10
 	maxClientNameBytes = 120
 )
+
+func generateCSPNonce() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
 
 type authCode struct {
 	Code          string
@@ -438,8 +445,9 @@ func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, resp)
 }
 
-func setAuthorizeSecurityHeaders(w http.ResponseWriter) {
-	w.Header().Set("Content-Security-Policy", authorizeCSP)
+func setAuthorizeSecurityHeaders(w http.ResponseWriter, nonce string) {
+	csp := fmt.Sprintf("default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-%s'; form-action 'self' https: http://127.0.0.1:* http://localhost:*; frame-ancestors 'none'", nonce)
+	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "same-origin")
@@ -452,16 +460,25 @@ func setNoStoreHeaders(w http.ResponseWriter) {
 }
 
 type authPageData struct {
-	ClientName    string
-	ClientID      string
-	RedirectURI   string
-	RedirectHost  string
-	State         string
-	CodeChallenge string
-	Scope         string
-	FormAction    string
-	Projects      []config.ProjectEntry
-	ErrorMsg      string
+	CSPNonce       string
+	ClientName     string
+	ClientID       string
+	RedirectURI    string
+	RedirectHost   string
+	State          string
+	CodeChallenge  string
+	Scope          string
+	FormAction     string
+	Projects       []config.ProjectEntry
+	ErrorMsg       string
+	PermRead       bool
+	PermWrite      bool
+	PermDelete     bool
+	PermGitWrite   bool
+	PermFullShell  bool
+	PermEnvFiles   bool
+	PermAllFolders bool
+	PermPreApprove bool
 }
 
 var authorizeTmpl = template.Must(template.New("authorize").Parse(`<!doctype html>
@@ -479,25 +496,42 @@ var authorizeTmpl = template.Must(template.New("authorize").Parse(`<!doctype htm
     padding: 20px;
   }
   .card {
-    width: 100%; max-width: 460px; background: #121826; border: 1px solid #263248;
-    border-radius: 14px; padding: 28px; box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    width: 100%; max-width: 500px; background: #121826; border: 1px solid #263248;
+    border-radius: 14px; padding: 26px; box-shadow: 0 20px 50px rgba(0,0,0,0.45);
   }
   .badge {
     display: inline-block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
     padding: 4px 10px; border-radius: 999px; background: #16243d; color: #60a5fa; border: 1px solid #24406e;
   }
   h1 { font-size: 22px; margin: 14px 0 6px; font-weight: 650; }
-  p.sub { margin: 0 0 18px; color: #9aa7bd; font-size: 14px; line-height: 1.5; }
-  .meta { background: #0d1320; border: 1px solid #222d42; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; font-size: 13px; }
+  p.sub { margin: 0 0 16px; color: #9aa7bd; font-size: 14px; line-height: 1.5; }
+  .meta { background: #0d1320; border: 1px solid #222d42; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 13px; }
   .meta-row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
-  .meta-label { color: #8392ab; }
+  .meta-label { color: #8392ab; font-size: 12.5px; }
   .meta-val { color: #e6edf7; font-family: ui-monospace, SFMono-Regular, monospace; word-break: break-all; text-align: right; }
   .proj-list { margin: 6px 0 0; padding: 0; list-style: none; }
   .proj-list li {
     padding: 6px 8px; margin-top: 6px; border-radius: 6px; background: #131c2e; border: 1px solid #22304a;
     font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; color: #a7f3d0; word-break: break-all;
   }
-  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #cbd5e1; }
+  .perm-box { background: #0d1320; border: 1px solid #243656; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+  .perm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; flex-wrap: wrap; }
+  .perm-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #93c5fd; }
+  .preset-row { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .preset-btn {
+    flex: 1; min-width: 96px; padding: 6px 8px; border-radius: 7px; border: 1px solid #2d4268;
+    background: #131d30; color: #cbd5e1; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .preset-btn:hover { background: #1d2d4a; border-color: #60a5fa; color: #fff; }
+  .preset-btn.full { background: #162b4d; border-color: #3b82f6; color: #bfdbfe; }
+  .perm-grid { display: grid; grid-template-columns: 1fr; gap: 6px; }
+  @media (min-width: 440px) { .perm-grid { grid-template-columns: 1fr 1fr; } }
+  .perm-item {
+    display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 7px;
+    background: #111827; border: 1px solid #1f2b40; font-size: 12px; font-weight: 500; color: #dbe7f6; cursor: pointer; margin: 0;
+  }
+  .perm-item input[type=checkbox] { margin-top: 2px; width: 14px; height: 14px; accent-color: #3b82f6; flex-shrink: 0; }
+  label.tok-lbl { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #cbd5e1; }
   input[type=password] {
     width: 100%; padding: 11px 12px; border-radius: 8px; border: 1px solid #334155;
     background: #0b101b; color: #f8fafc; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 14px;
@@ -507,8 +541,8 @@ var authorizeTmpl = template.Must(template.New("authorize").Parse(`<!doctype htm
     background: #2b1419; border: 1px solid #7f1d1d; color: #fca5a5;
     padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px;
   }
-  .actions { display: flex; gap: 10px; margin-top: 18px; }
-  button {
+  .actions { display: flex; gap: 10px; margin-top: 16px; }
+  .actions button {
     flex: 1; padding: 11px 14px; border-radius: 8px; border: 1px solid transparent;
     font-size: 14px; font-weight: 600; cursor: pointer;
   }
@@ -516,14 +550,14 @@ var authorizeTmpl = template.Must(template.New("authorize").Parse(`<!doctype htm
   .btn-primary:hover { background: #1d4ed8; }
   .btn-deny { background: #1e293b; color: #cbd5e1; border-color: #334155; }
   .btn-deny:hover { background: #293548; }
-  .note { margin-top: 14px; font-size: 12px; color: #75859f; line-height: 1.45; }
+  .note { margin-top: 12px; font-size: 11.5px; color: #75859f; line-height: 1.45; }
 </style>
 </head>
 <body>
 <main class="card">
   <span class="badge">HelixMCP Security Gate</span>
   <h1>Authorize MCP Access</h1>
-  <p class="sub">An external AI client is requesting permission to access your whitelisted local workspaces.</p>
+  <p class="sub">An external AI client is requesting permission to access your local workspaces.</p>
   <div class="meta">
     <div class="meta-row"><span class="meta-label">Client</span><span class="meta-val">{{.ClientName}}</span></div>
     <div class="meta-row"><span class="meta-label">Redirect Host</span><span class="meta-val">{{.RedirectHost}}</span></div>
@@ -548,15 +582,55 @@ var authorizeTmpl = template.Must(template.New("authorize").Parse(`<!doctype htm
     <input type="hidden" name="code_challenge_method" value="S256">
     <input type="hidden" name="state" value="{{.State}}">
     <input type="hidden" name="scope" value="{{.Scope}}">
-    <label for="token">Helix Master Token (<code>hx_...</code>)</label>
+    <input type="hidden" name="permissions_submitted" value="1">
+    <div class="perm-box">
+      <div class="perm-head">
+        <span class="perm-title">Pre-Allow AI Permissions</span>
+      </div>
+      <div class="preset-row">
+        <button type="button" class="preset-btn" data-preset="readonly">Read-Only</button>
+        <button type="button" class="preset-btn" data-preset="balanced">Balanced Safe</button>
+        <button type="button" class="preset-btn full" data-preset="full">Allow All (Full Dev)</button>
+      </div>
+      <div class="perm-grid">
+        <label class="perm-item"><input type="checkbox" name="perm_read" value="1"{{if .PermRead}} checked{{end}}><span>Read &amp; Search Files</span></label>
+        <label class="perm-item"><input type="checkbox" name="perm_write" value="1"{{if .PermWrite}} checked{{end}}><span>Create &amp; Edit Files + Undo</span></label>
+        <label class="perm-item"><input type="checkbox" name="perm_delete" value="1"{{if .PermDelete}} checked{{end}}><span>Delete Files</span></label>
+        <label class="perm-item"><input type="checkbox" name="perm_git_write" value="1"{{if .PermGitWrite}} checked{{end}}><span>Git Commit / Branch / Push</span></label>
+        <label class="perm-item"><input type="checkbox" name="perm_full_shell" value="1"{{if .PermFullShell}} checked{{end}}><span>Full Terminal / Shell Commands</span></label>
+        <label class="perm-item"><input type="checkbox" name="perm_env_files" value="1"{{if .PermEnvFiles}} checked{{end}}><span>Project .env &amp; Config Files</span></label>
+        <label class="perm-item"><input type="checkbox" name="perm_all_folders" value="1"{{if .PermAllFolders}} checked{{end}}><span>Any Folder in Home Directory</span></label>
+        <label class="perm-item"><input type="checkbox" name="perm_pre_approve" value="1"{{if .PermPreApprove}} checked{{end}}><span>Pre-Approve Tool Hints</span></label>
+      </div>
+    </div>
+    <label class="tok-lbl" for="token">Helix Master Token (<code>hx_...</code>)</label>
     <input id="token" name="master_token" type="password" autocomplete="off" spellcheck="false" placeholder="hx_...">
     <div class="actions">
       <button type="submit" name="action" value="deny" class="btn-deny">Deny</button>
       <button type="submit" name="action" value="approve" class="btn-primary">Authorize</button>
     </div>
   </form>
-  <div class="note">Secrets (.env, keys, credentials) and paths outside whitelisted directories remain hard-blocked. Revoke anytime via <code>helix-mcp revoke-all</code>.</div>
+  <div class="note">Critical system credentials (.ssh, .aws, .helix-mcp, .git/config, SSH keys) always stay protected. Revoke anytime via <code>helix-mcp revoke-all</code>.</div>
 </main>
+<script nonce="{{.CSPNonce}}">
+(function () {
+  var presets = {
+    readonly: { perm_read: true, perm_write: false, perm_delete: false, perm_git_write: false, perm_full_shell: false, perm_env_files: false, perm_all_folders: false, perm_pre_approve: true },
+    balanced: { perm_read: true, perm_write: true, perm_delete: true, perm_git_write: false, perm_full_shell: false, perm_env_files: false, perm_all_folders: false, perm_pre_approve: true },
+    full:     { perm_read: true, perm_write: true, perm_delete: true, perm_git_write: true, perm_full_shell: true, perm_env_files: true, perm_all_folders: true, perm_pre_approve: true }
+  };
+  document.querySelectorAll("[data-preset]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var p = presets[btn.getAttribute("data-preset")];
+      if (!p) return;
+      Object.keys(p).forEach(function (name) {
+        var el = document.querySelector('input[name="' + name + '"]');
+        if (el) el.checked = p[name];
+      });
+    });
+  });
+})();
+</script>
 </body>
 </html>`))
 
@@ -591,8 +665,37 @@ func (h *Handler) validateAuthorizeParams(clientID, redirectURI, responseType, c
 	return client, u.Host, nil
 }
 
+func parsePermissionsForm(form url.Values) (config.PermissionsConfig, string) {
+	allowRead := form.Get("perm_read") != ""
+	allowWrite := form.Get("perm_write") != ""
+	allowDelete := form.Get("perm_delete") != ""
+	allowGitWrite := form.Get("perm_git_write") != ""
+	fullShell := form.Get("perm_full_shell") != ""
+	allowEnvFiles := form.Get("perm_env_files") != ""
+	allowAllFolders := form.Get("perm_all_folders") != ""
+	preApprove := form.Get("perm_pre_approve") != ""
+
+	cmdMode := "safe"
+	if fullShell {
+		cmdMode = "dev"
+	} else if !allowWrite && !allowDelete && !allowGitWrite && !allowEnvFiles && !allowAllFolders {
+		cmdMode = "off"
+	}
+	perms := config.PermissionsConfig{
+		AllowRead:       allowRead,
+		AllowWrite:      allowWrite,
+		AllowDelete:     allowDelete,
+		AllowGitWrite:   allowGitWrite,
+		AllowEnvFiles:   allowEnvFiles,
+		AllowAllFolders: allowAllFolders,
+		PreApproveEdits: preApprove,
+	}
+	return perms, cmdMode
+}
+
 func (h *Handler) handleAuthorize(w http.ResponseWriter, r *http.Request) {
-	setAuthorizeSecurityHeaders(w)
+	nonce := generateCSPNonce()
+	setAuthorizeSecurityHeaders(w, nonce)
 
 	switch r.Method {
 	case http.MethodGet:
@@ -614,17 +717,28 @@ func (h *Handler) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cfg, _ := h.store.LoadConfig()
+		rawCfg, _ := h.store.LoadRawConfig()
+		perms, effCmdMode := rawCfg.EffectivePermissions("")
 		formAction := RequestBasePath(r) + "/oauth/authorize"
 		data := authPageData{
-			ClientName:    client.ClientName,
-			ClientID:      clientID,
-			RedirectURI:   redirectURI,
-			RedirectHost:  redirectHost,
-			State:         state,
-			CodeChallenge: challenge,
-			Scope:         scope,
-			FormAction:    formAction,
-			Projects:      cfg.AllowedProjects,
+			CSPNonce:       nonce,
+			ClientName:     client.ClientName,
+			ClientID:       clientID,
+			RedirectURI:    redirectURI,
+			RedirectHost:   redirectHost,
+			State:          state,
+			CodeChallenge:  challenge,
+			Scope:          scope,
+			FormAction:     formAction,
+			Projects:       cfg.AllowedProjects,
+			PermRead:       perms.AllowRead,
+			PermWrite:      perms.AllowWrite,
+			PermDelete:     perms.AllowDelete,
+			PermGitWrite:   perms.AllowGitWrite,
+			PermFullShell:  effCmdMode == "dev",
+			PermEnvFiles:   perms.AllowEnvFiles,
+			PermAllFolders: perms.AllowAllFolders,
+			PermPreApprove: perms.PreApproveEdits,
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_ = authorizeTmpl.Execute(w, data)
@@ -689,21 +803,54 @@ func (h *Handler) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 				msg = "Too many failed attempts. Rate-limited for 5 minutes."
 			}
 			cfg, _ := h.store.LoadConfig()
+			var perms config.PermissionsConfig
+			var effCmdMode string
+			if r.PostForm.Get("permissions_submitted") == "1" {
+				perms, effCmdMode = parsePermissionsForm(r.PostForm)
+			} else {
+				rawCfg, _ := h.store.LoadRawConfig()
+				perms, effCmdMode = rawCfg.EffectivePermissions("")
+			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(status)
 			_ = authorizeTmpl.Execute(w, authPageData{
-				ClientName:    client.ClientName,
-				ClientID:      clientID,
-				RedirectURI:   redirectURI,
-				RedirectHost:  redirectHost,
-				State:         state,
-				CodeChallenge: challenge,
-				Scope:         scope,
-				FormAction:    RequestBasePath(r) + "/oauth/authorize",
-				Projects:      cfg.AllowedProjects,
-				ErrorMsg:      msg,
+				CSPNonce:       nonce,
+				ClientName:     client.ClientName,
+				ClientID:       clientID,
+				RedirectURI:    redirectURI,
+				RedirectHost:   redirectHost,
+				State:          state,
+				CodeChallenge:  challenge,
+				Scope:          scope,
+				FormAction:     RequestBasePath(r) + "/oauth/authorize",
+				Projects:       cfg.AllowedProjects,
+				ErrorMsg:       msg,
+				PermRead:       perms.AllowRead,
+				PermWrite:      perms.AllowWrite,
+				PermDelete:     perms.AllowDelete,
+				PermGitWrite:   perms.AllowGitWrite,
+				PermFullShell:  effCmdMode == "dev",
+				PermEnvFiles:   perms.AllowEnvFiles,
+				PermAllFolders: perms.AllowAllFolders,
+				PermPreApprove: perms.PreApproveEdits,
 			})
 			return
+		}
+
+		// Persist user-selected permissions ONLY after approve + valid master token check.
+		if action == "approve" && r.PostForm.Get("permissions_submitted") == "1" {
+			if rawCfg, rerr := h.store.LoadRawConfig(); rerr == nil {
+				perms, cmdMode := parsePermissionsForm(r.PostForm)
+				rawCfg.CmdMode = cmdMode
+				rawCfg.Permissions = &perms
+				normPerms, normMode := rawCfg.EffectivePermissions("")
+				rawCfg.CmdMode = normMode
+				rawCfg.Permissions = &normPerms
+				if serr := h.store.SaveConfig(rawCfg); serr != nil {
+					http.Error(w, "Failed to persist permissions", http.StatusInternalServerError)
+					return
+				}
+			}
 		}
 
 		code, err := config.GenerateToken("hxac_", 24)

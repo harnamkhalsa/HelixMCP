@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	Version            = "2.1.0"
+	Version            = "2.2.0"
 	DefaultPort        = 39400
 	DefaultTunnelName  = "helix-mcp"
 	DefaultCmdMode     = "safe"
@@ -57,20 +57,125 @@ type ProjectEntry struct {
 	Path string `json:"path"`
 }
 
+// PermissionsConfig defines granular AI capability permissions persisted in config.json.
+type PermissionsConfig struct {
+	Preset          string `json:"preset"`            // "readonly", "balanced", "full", "custom"
+	AllowRead       bool   `json:"allow_read"`        // list/read/search/git_status/diff/log
+	AllowWrite      bool   `json:"allow_write"`       // write_file, edit_file, undo_last_edit
+	AllowDelete     bool   `json:"allow_delete"`      // delete_file
+	AllowGitWrite   bool   `json:"allow_git_write"`   // git add/commit/branch/checkout/switch/stash/pull/push
+	AllowEnvFiles   bool   `json:"allow_env_files"`   // project .env, export_presets.cfg, project config secrets
+	AllowAllFolders bool   `json:"allow_all_folders"` // access any folder under user's $HOME without manual whitelist
+	PreApproveEdits bool   `json:"pre_approve_edits"` // set destructiveHint=false on pre-approved tools for AI clients
+}
+
 // Config holds persisted server configuration (config.json).
 type Config struct {
-	AllowedProjects    []ProjectEntry `json:"allowed_projects"`
-	AutoVSCode         *bool          `json:"auto_vscode,omitempty"`
-	VSCodeStoragePath  string         `json:"vscode_storage_path,omitempty"`
-	Port               int            `json:"port"`
-	TunnelMode         string         `json:"tunnel_mode"`
-	TunnelName         string         `json:"tunnel_name"`
-	CloudflareHostname string         `json:"cloudflare_hostname,omitempty"`
-	RelayURL           string         `json:"relay_url,omitempty"`
-	RelayHandle        string         `json:"relay_handle,omitempty"`
-	RelaySecret        string         `json:"relay_secret,omitempty"`
-	DevTunnelID        string         `json:"devtunnel_id,omitempty"`
-	CmdMode            string         `json:"cmd_mode"`
+	AllowedProjects    []ProjectEntry     `json:"allowed_projects"`
+	AutoVSCode         *bool              `json:"auto_vscode,omitempty"`
+	VSCodeStoragePath  string             `json:"vscode_storage_path,omitempty"`
+	Port               int                `json:"port"`
+	TunnelMode         string             `json:"tunnel_mode"`
+	TunnelName         string             `json:"tunnel_name"`
+	CloudflareHostname string             `json:"cloudflare_hostname,omitempty"`
+	RelayURL           string             `json:"relay_url,omitempty"`
+	RelayHandle        string             `json:"relay_handle,omitempty"`
+	RelaySecret        string             `json:"relay_secret,omitempty"`
+	DevTunnelID        string             `json:"devtunnel_id,omitempty"`
+	CmdMode            string             `json:"cmd_mode"`
+	Permissions        *PermissionsConfig `json:"permissions,omitempty"`
+}
+
+func computePermissionsPreset(p PermissionsConfig, cmdMode string) string {
+	if p.AllowRead && !p.AllowWrite && !p.AllowDelete && !p.AllowGitWrite && !p.AllowEnvFiles && !p.AllowAllFolders && cmdMode == "off" {
+		return "readonly"
+	}
+	if p.AllowRead && p.AllowWrite && p.AllowDelete && !p.AllowGitWrite && !p.AllowEnvFiles && !p.AllowAllFolders && cmdMode == "safe" {
+		return "balanced"
+	}
+	if p.AllowRead && p.AllowWrite && p.AllowDelete && p.AllowGitWrite && p.AllowEnvFiles && p.AllowAllFolders && cmdMode == "dev" {
+		return "full"
+	}
+	return "custom"
+}
+
+// DefaultPermissions returns backward-compatible default permissions (balanced).
+func DefaultPermissions(cmdMode string) PermissionsConfig {
+	effMode := strings.TrimSpace(cmdMode)
+	if err := ValidateCmdMode(effMode); err != nil {
+		effMode = DefaultCmdMode
+	}
+	p := PermissionsConfig{
+		AllowRead:       true,
+		AllowWrite:      true,
+		AllowDelete:     true,
+		AllowGitWrite:   false,
+		AllowEnvFiles:   false,
+		AllowAllFolders: false,
+		PreApproveEdits: true,
+	}
+	p.Preset = computePermissionsPreset(p, effMode)
+	return p
+}
+
+// PresetPermissions expands a named preset ("readonly", "balanced", or "full") into permissions and cmdMode.
+func PresetPermissions(preset string) (PermissionsConfig, string, error) {
+	switch strings.ToLower(strings.TrimSpace(preset)) {
+	case "readonly":
+		return PermissionsConfig{
+			Preset:          "readonly",
+			AllowRead:       true,
+			AllowWrite:      false,
+			AllowDelete:     false,
+			AllowGitWrite:   false,
+			AllowEnvFiles:   false,
+			AllowAllFolders: false,
+			PreApproveEdits: true,
+		}, "off", nil
+	case "balanced":
+		return PermissionsConfig{
+			Preset:          "balanced",
+			AllowRead:       true,
+			AllowWrite:      true,
+			AllowDelete:     true,
+			AllowGitWrite:   false,
+			AllowEnvFiles:   false,
+			AllowAllFolders: false,
+			PreApproveEdits: true,
+		}, "safe", nil
+	case "full":
+		return PermissionsConfig{
+			Preset:          "full",
+			AllowRead:       true,
+			AllowWrite:      true,
+			AllowDelete:     true,
+			AllowGitWrite:   true,
+			AllowEnvFiles:   true,
+			AllowAllFolders: true,
+			PreApproveEdits: true,
+		}, "dev", nil
+	default:
+		return PermissionsConfig{}, "", fmt.Errorf("invalid permissions preset %q (must be readonly, balanced, or full)", preset)
+	}
+}
+
+// EffectivePermissions returns normalized permissions and effective cmdMode (honoring cmdModeOverride when valid).
+func (c Config) EffectivePermissions(cmdModeOverride string) (PermissionsConfig, string) {
+	effMode := strings.TrimSpace(cmdModeOverride)
+	if err := ValidateCmdMode(effMode); err != nil {
+		effMode = strings.TrimSpace(c.CmdMode)
+		if err := ValidateCmdMode(effMode); err != nil {
+			effMode = DefaultCmdMode
+		}
+	}
+	var p PermissionsConfig
+	if c.Permissions != nil {
+		p = *c.Permissions
+	} else {
+		p = DefaultPermissions(effMode)
+	}
+	p.Preset = computePermissionsPreset(p, effMode)
+	return p, effMode
 }
 
 // Grant represents an active OAuth 2.1 token pair stored as SHA-256 hashes only.
@@ -419,6 +524,10 @@ func cloneConfig(c Config) Config {
 	if c.AutoVSCode != nil {
 		v := *c.AutoVSCode
 		out.AutoVSCode = &v
+	}
+	if c.Permissions != nil {
+		p := *c.Permissions
+		out.Permissions = &p
 	}
 	return out
 }

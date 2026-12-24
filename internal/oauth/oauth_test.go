@@ -382,3 +382,140 @@ func TestAuthorizeOriginChecksDevTunnelAndRelay(t *testing.T) {
 		t.Fatalf("expected 403 for attacker Origin, got %d", evilRR.Code)
 	}
 }
+
+func TestAuthorizeConsentPermissionsSecurity(t *testing.T) {
+	store, h, master := newTestOAuth(t)
+
+	regBody, _ := json.Marshal(map[string]any{
+		"client_name":                "Claude Consent",
+		"redirect_uris":              []string{"https://claude.ai/api/mcp/auth_callback"},
+		"token_endpoint_auth_method": "none",
+	})
+	regRR := httptest.NewRecorder()
+	h.ServeHTTP(regRR, httptest.NewRequest(http.MethodPost, "/oauth/register", bytes.NewReader(regBody)))
+	var reg struct {
+		ClientID string `json:"client_id"`
+	}
+	_ = json.Unmarshal(regRR.Body.Bytes(), &reg)
+	challenge := makePKCE("abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+	// 1. GET renders nonce-based strict CSP (no unsafe-eval, no blob:) and Pre-Allow AI Permissions controls.
+	q := url.Values{
+		"client_id":             {reg.ClientID},
+		"redirect_uri":          {"https://claude.ai/api/mcp/auth_callback"},
+		"response_type":         {"code"},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+		"state":                 {"st_p"},
+	}
+	getRR := httptest.NewRecorder()
+	h.ServeHTTP(getRR, httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil))
+	if getRR.Code != http.StatusOK {
+		t.Fatalf("GET /oauth/authorize status=%d", getRR.Code)
+	}
+	csp := getRR.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "script-src 'nonce-") || strings.Contains(csp, "unsafe-eval") || strings.Contains(csp, "blob:") {
+		t.Fatalf("unexpected authorize CSP: %q", csp)
+	}
+	body := getRR.Body.String()
+	for _, want := range []string{
+		`name="permissions_submitted" value="1"`,
+		`name="perm_read"`,
+		`name="perm_full_shell"`,
+		`name="perm_all_folders"`,
+		`Allow All (Full Dev)`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("consent page missing %q", want)
+		}
+	}
+
+	postForm := func(vals url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(vals.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr
+	}
+
+	base := url.Values{
+		"client_id":             {reg.ClientID},
+		"redirect_uri":          {"https://claude.ai/api/mcp/auth_callback"},
+		"response_type":         {"code"},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+		"state":                 {"st_p"},
+		"permissions_submitted": {"1"},
+		"perm_read":             {"1"},
+		"perm_write":            {"1"},
+		"perm_delete":           {"1"},
+		"perm_git_write":        {"1"},
+		"perm_full_shell":       {"1"},
+		"perm_env_files":        {"1"},
+		"perm_all_folders":      {"1"},
+		"perm_pre_approve":      {"1"},
+	}
+
+	// 2. Deny must NOT mutate config.json.
+	denyVals := cloneValues(base)
+	denyVals.Set("action", "deny")
+	denyVals.Set("master_token", master)
+	if rr := postForm(denyVals); rr.Code != http.StatusFound {
+		t.Fatalf("deny status=%d", rr.Code)
+	}
+	raw, _ := store.LoadRawConfig()
+	if perms, mode := raw.EffectivePermissions(""); perms.Preset != "balanced" || mode != "safe" {
+		t.Fatalf("deny mutated config: %+v mode=%s", perms, mode)
+	}
+
+	// 3. Invalid master token must NOT mutate config.json.
+	badVals := cloneValues(base)
+	badVals.Set("action", "approve")
+	badVals.Set("master_token", "hx_wrongtoken0000000000")
+	if rr := postForm(badVals); rr.Code != http.StatusUnauthorized {
+		t.Fatalf("bad token status=%d", rr.Code)
+	}
+	raw, _ = store.LoadRawConfig()
+	if perms, mode := raw.EffectivePermissions(""); perms.Preset != "balanced" || mode != "safe" {
+		t.Fatalf("invalid token mutated config: %+v mode=%s", perms, mode)
+	}
+
+	// 4. Approve WITH valid master token & permissions_submitted=1 persists full preset.
+	okVals := cloneValues(base)
+	okVals.Set("action", "approve")
+	okVals.Set("master_token", master)
+	if rr := postForm(okVals); rr.Code != http.StatusFound {
+		t.Fatalf("approve status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	raw, _ = store.LoadRawConfig()
+	if perms, mode := raw.EffectivePermissions(""); perms.Preset != "full" || mode != "dev" || !perms.AllowEnvFiles || !perms.AllowAllFolders {
+		t.Fatalf("expected full/dev persisted after valid approve, got %+v mode=%s", perms, mode)
+	}
+
+	// 5. Approve WITHOUT permissions_submitted leaves existing permissions untouched!
+	legacyVals := url.Values{
+		"client_id":             {reg.ClientID},
+		"redirect_uri":          {"https://claude.ai/api/mcp/auth_callback"},
+		"response_type":         {"code"},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+		"state":                 {"st_p"},
+		"action":                {"approve"},
+		"master_token":          {master},
+	}
+	if rr := postForm(legacyVals); rr.Code != http.StatusFound {
+		t.Fatalf("legacy approve status=%d", rr.Code)
+	}
+	raw, _ = store.LoadRawConfig()
+	if perms, mode := raw.EffectivePermissions(""); perms.Preset != "full" || mode != "dev" {
+		t.Fatalf("legacy approve without permissions_submitted overwrote config: %+v mode=%s", perms, mode)
+	}
+}
+
+func cloneValues(in url.Values) url.Values {
+	out := make(url.Values, len(in))
+	for k, v := range in {
+		out[k] = append([]string(nil), v...)
+	}
+	return out
+}

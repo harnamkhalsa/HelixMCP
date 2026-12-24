@@ -191,6 +191,9 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/ui/mode":
 		d.requirePostCSRF(w, r, d.handleModeSwitch)
 
+	case p == "/api/ui/permissions":
+		d.requirePostCSRF(w, r, d.handlePermissions)
+
 	case p == "/api/ui/devtunnel/login":
 		d.requirePostCSRF(w, r, d.handleDevTunnelLogin)
 
@@ -434,10 +437,14 @@ func (d *Dashboard) handleState(w http.ResponseWriter, r *http.Request) {
 		dtInstalled, dtLoggedIn, dtDetail = d.cachedDevTunnelStatus(r.Context())
 	}
 
+	perms, effCmdMode := rawCfg.EffectivePermissions("")
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":               config.Version,
 		"os_arch":               runtime.GOOS + "/" + runtime.GOARCH,
 		"port":                  d.port,
+		"cmd_mode":              effCmdMode,
+		"permissions":           perms,
 		"tunnel_mode":           snap.Mode,
 		"tunnel_state":          snap.State,
 		"public_url":            snap.PublicURL,
@@ -717,6 +724,91 @@ func (d *Dashboard) handleProjectRemove(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, p)
 }
 
+func (d *Dashboard) handlePermissions(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Preset          string `json:"preset"`
+		CmdMode         string `json:"cmd_mode"`
+		AllowRead       *bool  `json:"allow_read"`
+		AllowWrite      *bool  `json:"allow_write"`
+		AllowDelete     *bool  `json:"allow_delete"`
+		AllowGitWrite   *bool  `json:"allow_git_write"`
+		AllowEnvFiles   *bool  `json:"allow_env_files"`
+		AllowAllFolders *bool  `json:"allow_all_folders"`
+		PreApproveEdits *bool  `json:"pre_approve_edits"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxUIBodyBytes)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json", "message": "Malformed JSON payload"})
+		return
+	}
+	cfg, err := d.store.LoadRawConfig()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "config_error", "message": err.Error()})
+		return
+	}
+
+	hasExplicit := in.CmdMode != "" || in.AllowRead != nil || in.AllowWrite != nil ||
+		in.AllowDelete != nil || in.AllowGitWrite != nil || in.AllowEnvFiles != nil ||
+		in.AllowAllFolders != nil || in.PreApproveEdits != nil
+
+	var perms config.PermissionsConfig
+	var cmdMode string
+
+	if strings.TrimSpace(in.Preset) != "" && !hasExplicit {
+		var perr error
+		perms, cmdMode, perr = config.PresetPermissions(in.Preset)
+		if perr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_preset", "message": perr.Error()})
+			return
+		}
+	} else {
+		perms, cmdMode = cfg.EffectivePermissions("")
+		if strings.TrimSpace(in.CmdMode) != "" {
+			mode := strings.TrimSpace(in.CmdMode)
+			if err := config.ValidateCmdMode(mode); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_cmd_mode", "message": err.Error()})
+				return
+			}
+			cmdMode = mode
+		}
+		if in.AllowRead != nil {
+			perms.AllowRead = *in.AllowRead
+		}
+		if in.AllowWrite != nil {
+			perms.AllowWrite = *in.AllowWrite
+		}
+		if in.AllowDelete != nil {
+			perms.AllowDelete = *in.AllowDelete
+		}
+		if in.AllowGitWrite != nil {
+			perms.AllowGitWrite = *in.AllowGitWrite
+		}
+		if in.AllowEnvFiles != nil {
+			perms.AllowEnvFiles = *in.AllowEnvFiles
+		}
+		if in.AllowAllFolders != nil {
+			perms.AllowAllFolders = *in.AllowAllFolders
+		}
+		if in.PreApproveEdits != nil {
+			perms.PreApproveEdits = *in.PreApproveEdits
+		}
+		cfg.CmdMode = cmdMode
+		cfg.Permissions = &perms
+		perms, cmdMode = cfg.EffectivePermissions("")
+	}
+
+	cfg.CmdMode = cmdMode
+	cfg.Permissions = &perms
+	if err := d.store.SaveConfig(cfg); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "save_failed", "message": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"cmd_mode":    cmdMode,
+		"permissions": perms,
+	})
+}
+
 func (d *Dashboard) handleVSCodeToggle(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Enabled bool `json:"enabled"`
@@ -813,7 +905,7 @@ const dashboardHTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="helix-csrf" content="__HELIX_CSRF_TOKEN__">
-<title>HelixMCP v2.1 — Local Dashboard</title>
+<title>HelixMCP v2.2 — Local Dashboard</title>
 <style>
   :root {
     color-scheme: dark;
@@ -919,6 +1011,26 @@ const dashboardHTML = `<!doctype html>
   .a-deny { color: #fca5a5; font-weight: 700; }
   .a-tool { color: #e2e8f0; font-family: ui-monospace, SFMono-Regular, monospace; word-break: break-all; }
   .a-time { color: var(--muted); font-size: 10.5px; white-space: nowrap; }
+  .perm-card { margin-bottom: 22px; }
+  .perm-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .perm-top h2 { margin: 0; }
+  .preset-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+  .preset-btn { padding: 8px 13px; border-radius: 9px; border: 1px solid var(--border); background: var(--card2); color: #cbd5e1; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .preset-btn:hover { border-color: #3b82f6; color: #fff; }
+  .preset-btn.active { background: rgba(59,130,246,.2); border-color: #3b82f6; color: #dbeafe; box-shadow: 0 0 0 1px rgba(59,130,246,.35) inset; }
+  .preset-btn.full.active { background: rgba(16,185,129,.18); border-color: #10b981; color: #a7f3d0; box-shadow: 0 0 0 1px rgba(16,185,129,.35) inset; }
+  .seg-wrap { margin-bottom: 14px; }
+  .seg-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 7px; font-weight: 600; }
+  .seg { display: grid; grid-template-columns: 1fr; gap: 6px; background: var(--card2); border: 1px solid var(--border); border-radius: 11px; padding: 5px; }
+  @media (min-width: 720px) { .seg { grid-template-columns: repeat(3, 1fr); } }
+  .seg-btn { border: 1px solid transparent; background: transparent; color: #9db2ce; padding: 9px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; text-align: center; }
+  .seg-btn:hover { background: #162238; color: #f1f5f9; }
+  .seg-btn.active { background: #1d3257; border-color: #3b82f6; color: #ffffff; }
+  .perm-grid { display: grid; grid-template-columns: 1fr; gap: 9px; }
+  @media (min-width: 760px) { .perm-grid { grid-template-columns: repeat(2, 1fr); } }
+  .perm-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 13px; background: var(--card2); border: 1px solid var(--border); border-radius: 10px; font-size: 12.5px; cursor: pointer; }
+  .perm-toggle:hover { border-color: #31476e; }
+  .perm-toggle input[type=checkbox] { width: 18px; height: 18px; accent-color: #10b981; cursor: pointer; flex-shrink: 0; }
   .toast { position: fixed; bottom: 18px; right: 18px; background: #1e293b; border: 1px solid #3b82f6; color: #f8fafc; padding: 10px 14px; border-radius: 10px; font-size: 12.5px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 99; }
   .toast.show { opacity: 1; }
   code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11.5px; color: #93c5fd; }
@@ -930,7 +1042,7 @@ const dashboardHTML = `<!doctype html>
     <div class="brand">
       <div class="logo">H</div>
       <div>
-        <h1>HelixMCP <span id="ver" class="sub">v2.1.0</span></h1>
+        <h1>HelixMCP <span id="ver" class="sub">v2.2.0</span></h1>
         <div class="sub">Loopback-only local control panel — blocked on all public tunnels</div>
       </div>
     </div>
@@ -961,6 +1073,34 @@ const dashboardHTML = `<!doctype html>
       </div>
     </div>
     <div id="errBanner" class="err-banner"></div>
+  </section>
+
+  <section class="card perm-card">
+    <div class="perm-top">
+      <h2>Permissions &amp; AI Capabilities (Pre-Allow What AI Can Do) <span id="permPresetBadge" class="mode-badge" style="margin-left:6px;">balanced</span></h2>
+      <div class="preset-bar">
+        <button id="presetReadonlyBtn" class="preset-btn" onclick="applyPermPreset('readonly', 'Read-Only')">Read-Only</button>
+        <button id="presetBalancedBtn" class="preset-btn" onclick="applyPermPreset('balanced', 'Balanced Safe')">Balanced Safe</button>
+        <button id="presetFullBtn" class="preset-btn full" onclick="applyPermPreset('full', 'Full Developer Access')">Full Developer Access — Allow All</button>
+      </div>
+    </div>
+    <div class="seg-wrap">
+      <div class="seg-label">Terminal Commands (<code>run_command</code>)</div>
+      <div class="seg">
+        <button id="cmdModeOffBtn" class="seg-btn" onclick="saveCmdMode('off')">Disabled (off)</button>
+        <button id="cmdModeSafeBtn" class="seg-btn" onclick="saveCmdMode('safe')">Safe Build &amp; Test</button>
+        <button id="cmdModeDevBtn" class="seg-btn" onclick="saveCmdMode('dev')">Full Developer Shell (npm/pip/go/git/scripts)</button>
+      </div>
+    </div>
+    <div class="perm-grid">
+      <label class="perm-toggle"><div><div><strong>Read &amp; Search Code</strong></div><div class="sub">list, read, search, git status/diff/log</div></div><input id="permRead" type="checkbox"></label>
+      <label class="perm-toggle"><div><div><strong>Create &amp; Edit Files (30-step Undo)</strong></div><div class="sub">write_file, edit_file, undo_last_edit</div></div><input id="permWrite" type="checkbox"></label>
+      <label class="perm-toggle"><div><div><strong>Delete Files (Undo backed)</strong></div><div class="sub">delete_file with atomic backup restore</div></div><input id="permDelete" type="checkbox"></label>
+      <label class="perm-toggle"><div><div><strong>Git Commit, Branch &amp; Push</strong></div><div class="sub">add, commit, branch, switch, stash, pull, push</div></div><input id="permGitWrite" type="checkbox"></label>
+      <label class="perm-toggle"><div><div><strong>Project .env &amp; Config Files</strong></div><div class="sub">SSH/AWS/Helix keys always stay protected</div></div><input id="permEnvFiles" type="checkbox"></label>
+      <label class="perm-toggle"><div><div><strong>Any Folder in Home Directory</strong></div><div class="sub">No manual folder whitelist needed</div></div><input id="permAllFolders" type="checkbox"></label>
+      <label class="perm-toggle"><div><div><strong>Pre-Approve Tools for Gemini / ChatGPT / Claude</strong></div><div class="sub">Fewer confirmation prompts (destructiveHint=false)</div></div><input id="permPreApprove" type="checkbox"></label>
+    </div>
   </section>
 
   <div class="grid grid-2">
@@ -1273,12 +1413,84 @@ function renderCloudflareBox(s) {
   }
 }
 
+function renderPermissions(s) {
+  const perms = s.permissions || {
+    preset: "balanced",
+    allow_read: true,
+    allow_write: true,
+    allow_delete: true,
+    allow_git_write: false,
+    allow_env_files: false,
+    allow_all_folders: false,
+    pre_approve_edits: true
+  };
+  const preset = perms.preset || "custom";
+  const cmdMode = s.cmd_mode || "safe";
+  document.getElementById("permPresetBadge").textContent = preset;
+  document.getElementById("presetReadonlyBtn").classList.toggle("active", preset === "readonly");
+  document.getElementById("presetBalancedBtn").classList.toggle("active", preset === "balanced");
+  document.getElementById("presetFullBtn").classList.toggle("active", preset === "full");
+
+  document.getElementById("cmdModeOffBtn").classList.toggle("active", cmdMode === "off");
+  document.getElementById("cmdModeSafeBtn").classList.toggle("active", cmdMode === "safe");
+  document.getElementById("cmdModeDevBtn").classList.toggle("active", cmdMode === "dev");
+
+  document.getElementById("permRead").checked = !!perms.allow_read;
+  document.getElementById("permWrite").checked = !!perms.allow_write;
+  document.getElementById("permDelete").checked = !!perms.allow_delete;
+  document.getElementById("permGitWrite").checked = !!perms.allow_git_write;
+  document.getElementById("permEnvFiles").checked = !!perms.allow_env_files;
+  document.getElementById("permAllFolders").checked = !!perms.allow_all_folders;
+  document.getElementById("permPreApprove").checked = !!perms.pre_approve_edits;
+}
+
+async function applyPermPreset(preset, label) {
+  try {
+    const res = await api("/api/ui/permissions", { method: "POST", body: JSON.stringify({ preset }) });
+    if (latestState) {
+      latestState.cmd_mode = res.cmd_mode;
+      latestState.permissions = res.permissions;
+      renderPermissions(latestState);
+    }
+    toast("Permissions updated: " + label);
+  } catch (e) { toast(e.message); }
+}
+
+async function saveCmdMode(mode) {
+  const labels = { off: "Terminal Disabled", safe: "Safe Build & Test", dev: "Full Developer Shell" };
+  try {
+    const res = await api("/api/ui/permissions", { method: "POST", body: JSON.stringify({ cmd_mode: mode }) });
+    if (latestState) {
+      latestState.cmd_mode = res.cmd_mode;
+      latestState.permissions = res.permissions;
+      renderPermissions(latestState);
+    }
+    toast("Permissions updated: " + (labels[mode] || mode));
+  } catch (e) { toast(e.message); }
+}
+
+async function savePermField(payload, label) {
+  try {
+    const res = await api("/api/ui/permissions", { method: "POST", body: JSON.stringify(payload) });
+    if (latestState) {
+      latestState.cmd_mode = res.cmd_mode;
+      latestState.permissions = res.permissions;
+      renderPermissions(latestState);
+    }
+    toast("Permissions updated: " + label);
+  } catch (e) {
+    toast(e.message);
+    refresh();
+  }
+}
+
 function renderState(s) {
   latestState = s;
-  document.getElementById("ver").textContent = "v" + (s.version || "2.1.0");
+  document.getElementById("ver").textContent = "v" + (s.version || "2.2.0");
   document.getElementById("mcpUrl").textContent = s.mcp_endpoint || "";
   document.getElementById("modeBadge").textContent = s.tunnel_mode || "off";
   document.getElementById("grantsCount").textContent = (s.active_grants_count || 0) + " active grant(s) · " + (s.oauth_clients_count || 0) + " client(s)";
+  renderPermissions(s);
 
   const st = (s.tunnel_state || "LOCAL ONLY").toUpperCase();
   const pill = document.getElementById("statusPill");
@@ -1547,6 +1759,22 @@ document.getElementById("autoVscToggle").onchange = async (ev) => {
     refresh();
   } catch (e) { toast(e.message); }
 };
+
+[
+  ["permRead", "allow_read", "Read & Search Code"],
+  ["permWrite", "allow_write", "Create & Edit Files"],
+  ["permDelete", "allow_delete", "Delete Files"],
+  ["permGitWrite", "allow_git_write", "Git Commit, Branch & Push"],
+  ["permEnvFiles", "allow_env_files", "Project .env & Config Files"],
+  ["permAllFolders", "allow_all_folders", "Any Folder in Home Directory"],
+  ["permPreApprove", "pre_approve_edits", "Pre-Approve Tool Hints"]
+].forEach(([id, field, label]) => {
+  document.getElementById(id).onchange = (ev) => {
+    const body = {};
+    body[field] = ev.target.checked;
+    savePermField(body, label + (ev.target.checked ? " On" : " Off"));
+  };
+});
 
 document.getElementById("addProjBtn").onclick = async () => {
   const inp = document.getElementById("addProjPath");

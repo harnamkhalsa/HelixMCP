@@ -54,10 +54,130 @@ func TestIsSensitivePath(t *testing.T) {
 		"README.md",
 		"internal/config/config.go",
 		"config/settings.json",
+		"credentials.go",
+		"src/user_credentials.ts",
+		"app/Http/Controllers/CredentialController.php",
+		"pkg/auth/credentials_helper.py",
+		"lib/credentials.dart",
+		"src/secrets.go",
 	}
 	for _, p := range allowed {
 		if IsSensitivePath(p) {
 			t.Errorf("expected non-sensitive path to be allowed: %s", p)
+		}
+	}
+}
+
+func TestTwoTierSensitivePaths(t *testing.T) {
+	// Permanent critical system paths MUST stay blocked even when allowEnvFiles=true.
+	critical := []string{
+		".ssh/id_ed25519",
+		".ssh/config",
+		".aws/credentials",
+		".helix-mcp/auth.json",
+		".helix-mcp/master.token",
+		".gnupg/secring.gpg",
+		".kube/config",
+		".ideconnect/token",
+		".git/config",
+		"sub/.git/credentials",
+		"id_rsa",
+		"id_rsa.pub",
+		"id_ed25519",
+		"id_ecdsa",
+		"id_dsa",
+	}
+	for _, p := range critical {
+		if !IsCriticalSystemPath(p) {
+			t.Errorf("expected IsCriticalSystemPath(%q)=true", p)
+		}
+		if !IsSensitivePathWithOptions(p, false) {
+			t.Errorf("expected %q blocked when allowEnvFiles=false", p)
+		}
+		if !IsSensitivePathWithOptions(p, true) {
+			t.Errorf("expected %q permanently blocked even when allowEnvFiles=true", p)
+		}
+	}
+
+	// Project env & config secrets are blocked by default, unlocked when allowEnvFiles=true.
+	projectSecrets := []string{
+		".env",
+		".env.local",
+		".env.production",
+		".npmrc",
+		".pypirc",
+		".netrc",
+		".htpasswd",
+		"export_presets.cfg",
+		"keystores/release.jks",
+		"certs/server.pem",
+		"priv.key",
+		"bundle.p12",
+		"cert.pfx",
+		"debug.keystore",
+		"infra/terraform.tfstate",
+		"infra/terraform.tfstate.backup",
+		"service-account-prod.json",
+		"service_account.json",
+		"client_secret.json",
+		"credentials",
+		"credentials.json",
+		"aws_credentials",
+		".credentials",
+		"client_credentials.txt",
+	}
+	for _, p := range projectSecrets {
+		if IsCriticalSystemPath(p) {
+			t.Errorf("expected project secret %q NOT to be critical system path", p)
+		}
+		if !IsSensitivePathWithOptions(p, false) {
+			t.Errorf("expected %q blocked when allowEnvFiles=false", p)
+		}
+		if IsSensitivePathWithOptions(p, true) {
+			t.Errorf("expected %q unlocked when allowEnvFiles=true", p)
+		}
+	}
+
+	// ResolveSafePathWithOptions unlocks .env when true, still blocks .ssh and .helix-mcp.
+	root := t.TempDir()
+	for _, rel := range []string{".env", ".helix-mcp/auth.json", ".ssh/id_rsa", "credentials.go"} {
+		full := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, _, err := ResolveSafePathWithOptions(root, ".env", false); !errors.Is(err, ErrSensitivePath) {
+		t.Fatalf("expected .env blocked with allowEnvFiles=false, got %v", err)
+	}
+	if _, _, _, err := ResolveSafePathWithOptions(root, ".env", true); err != nil {
+		t.Fatalf("expected .env allowed with allowEnvFiles=true, got %v", err)
+	}
+	if _, _, _, err := ResolveSafePathWithOptions(root, "credentials.go", false); err != nil {
+		t.Fatalf("expected credentials.go allowed even with allowEnvFiles=false, got %v", err)
+	}
+	for _, crit := range []string{".helix-mcp/auth.json", ".ssh/id_rsa"} {
+		if _, _, _, err := ResolveSafePathWithOptions(root, crit, true); !errors.Is(err, ErrSensitivePath) {
+			t.Fatalf("expected %s permanently blocked even with allowEnvFiles=true, got %v", crit, err)
+		}
+	}
+
+	// GitDiffExcludePathspecsWithOptions(true) must NOT exclude .env, but MUST still exclude .ssh/.aws/.helix-mcp/id_rsa*.
+	relaxed := strings.Join(GitDiffExcludePathspecsWithOptions(true), "\n")
+	if strings.Contains(relaxed, ".env") {
+		t.Fatalf("relaxed git diff pathspecs should not exclude .env: %s", relaxed)
+	}
+	for _, must := range []string{".ssh/**", ".aws/**", ".helix-mcp/**", "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*"} {
+		if !strings.Contains(relaxed, must) {
+			t.Fatalf("relaxed git diff pathspecs missing critical exclude %q", must)
+		}
+	}
+	strictList := GitDiffExcludePathspecsWithOptions(false)
+	for _, spec := range strictList {
+		if spec == ":(exclude,glob)**/*credential*" || spec == ":(exclude,glob)*credential*" {
+			t.Fatalf("strict git diff pathspecs must not blanket-exclude %q (would hide credentials.go)", spec)
 		}
 	}
 }

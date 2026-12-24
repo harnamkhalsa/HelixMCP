@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# HelixMCP v2.1.0 Official Cross-OS Installer (Linux & macOS)
+# HelixMCP v2.2.0 Official Cross-OS Installer (Linux & macOS)
 # Usage: curl -fsSL https://harnamkhalsa.github.io/HelixMCP/install.sh | sh
 
 RELEASE_BASE="https://github.com/harnamkhalsa/HelixMCP/releases/latest/download"

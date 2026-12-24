@@ -5,7 +5,7 @@
 - **Official Website:** https://harnamkhalsa.github.io/HelixMCP/
 - **GitHub Repository:** https://github.com/harnamkhalsa/HelixMCP
 - **Latest Release:** https://github.com/harnamkhalsa/HelixMCP/releases/latest
-- **Version:** v2.1.0
+- **Version:** v2.2.0
 - **License:** Apache-2.0
 - **Runtime:** Pure Go 1.27 standard library (`CGO_ENABLED=0`, 0 npm packages, 0 third-party Go modules)
 - **Memory Footprint:** ~11 MB idle RAM single static binary
@@ -16,9 +16,28 @@ Developers use HelixMCP to read, search, edit, diff, undo, and test local projec
 
 - Works standalone or alongside VS Code / Antigravity with automatic read-only active folder and open-tab detection (`get_active_editor`).
 - Built-in OAuth 2.1 + PKCE (`S256`) with RFC 9728 Protected Resource Metadata, RFC 8414 Authorization Server Metadata, and Dynamic Client Registration.
-- Local control dashboard bound strictly to loopback (`http://127.0.0.1:39400`).
+- Local control dashboard bound strictly to loopback (`http://127.0.0.1:39400/`).
 
-## 5 Free Connection Modes (v2.1.0 Zero-Terminal Experience)
+## Granular Permissions & Pre-Approval Control Center (v2.2.0)
+
+Users can pre-select exactly what connected AI models (Gemini, ChatGPT, Claude, Cursor, CLI) are allowed to do — either **live inside the Local Web Dashboard (`http://127.0.0.1:39400/`)** with zero restart OR **up front on the OAuth `Authorize MCP Access` consent screen** when connecting:
+
+- **1-Click Presets:**
+  - `Read-Only` — Restricts clients to read/search discovery and read-only git inspection.
+  - `Balanced Safe` (default) — Enables reads, search, guarded edits with 30-step Undo, and safe allowlisted commands.
+  - `Full Developer Mode` — 1-click allow everything for full-speed coding across files, git writes, and cross-OS shell commands.
+- **8 Granular Toggles:**
+  1. `Read & Search` — Workspace discovery, directory listing, file reads, text/regex search, and read-only git inspection.
+  2. `Create & Edit` — `write_file` and `edit_file` backed by 30-step atomic Undo backups.
+  3. `Delete Files` — `delete_file` protected by recoverable Undo snapshots.
+  4. `Git Write` — `add`, `commit`, `branch`, and `push` inside whitelisted repositories.
+  5. `Terminal Commands` — `Off`, `Safe Build & Test`, or `Full Cross-OS Shell` (PowerShell & POSIX `sh` up to 300s).
+  6. `Project .env & Config Files` — Explicit opt-in toggle for project `.env` and config files when needed.
+  7. `Any Home Directory Folder` — Opt-in access across folders in the user's home directory.
+  8. `Pre-Approve AI Client Tool Hints` — Advertises pre-approved permissions up front so compatible clients avoid repetitive tool prompts.
+- **Permanent Hard Safety Floor:** System secrets (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.helix-mcp`, `.git/config`, and SSH private keys) remain **100% hard-blocked** even in `Full Developer Mode`.
+
+## 5 Free Connection Modes (v2.2.0 Zero-Terminal Experience)
 
 Both `devtunnel` (Mode 3) and `cloudflared` (Modes 4 & 5) are now **auto-downloaded for your OS automatically** with **1-Click GitHub / Microsoft / Cloudflare browser sign-in directly inside the Local Web Dashboard** (`http://127.0.0.1:39400`) — zero manual CLI downloads or terminal commands needed.
 
@@ -53,14 +72,14 @@ All tool JSON Schemas avoid `anyOf`/`oneOf` ambiguity for reliable execution acr
 
 - **Zero External Supply-Chain Dependencies:** 100% Pure Go 1.27 stdlib binary; zero npm packages and zero third-party Go modules.
 - **Symlink-Safe Realpath Jail:** Every path is resolved via `filepath.EvalSymlinks` and forced to remain inside explicitly allowed workspace directories.
-- **Hard Secret Firewall:** Blocks `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `export_presets.cfg`, `~/.ssh/*`, `~/.aws/*`, `.git/config`, and credential files from reads, writes, edits, searches, and listings.
+- **Permanent Hard Safety Floor & Opt-In Firewall:** System secrets (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.helix-mcp`, `.git/config`, SSH private keys, `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `export_presets.cfg`) remain 100% hard-blocked even in `Full Developer Mode`. Project `.env` and config files are blocked by default unless explicitly opted into via the `Project .env & Config Files` toggle.
 - **Secret Redaction & Header-Only Auth:** Redacts leaked tokens, AWS keys, and private keys from command output and diffs; rejects Bearer tokens in URL query strings.
 - **30-Step Atomic Undo Backups:** Captures pre-edit snapshots (up to 4 MB per file) under `~/.helix-mcp/backups/` (or `%USERPROFILE%\.helix-mcp\backups\`) before every `write_file`, `edit_file`, or `delete_file`.
 - **Loopback-Only Dashboard:** Control UI on `http://127.0.0.1:39400` rejects proxied/relayed requests carrying `Cf-Ray`, `X-Forwarded-For`, `X-Forwarded-Host`, or `X-Helix-Relay` (`403 LOOPBACK_ONLY`) and enforces per-boot CSRF protection and `Sec-Fetch-Site: same-origin`.
 - **Zero-Storage Relay Worker:** Never stores user source code, file edits, or `hx_...` Master Tokens — only a SHA-256 hash of each handle's relay ownership secret in Durable Object SQLite.
 - **Audit Logging:** Records tool operations locally in `audit.jsonl`.
 
-## 1-Line Auto-Installers & Downloads (v2.1.0 Static Binaries)
+## 1-Line Auto-Installers & Downloads (v2.2.0 Static Binaries)
 
 ### 1-Line Official Auto-Installers (Recommended)
 

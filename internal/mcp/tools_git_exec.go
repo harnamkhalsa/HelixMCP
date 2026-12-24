@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -18,7 +19,8 @@ import (
 const (
 	maxCmdOutputBytes = 256 * 1024 // 256KB
 	defaultCmdTimeout = 30 * time.Second
-	maxCmdTimeout     = 60 * time.Second
+	maxSafeCmdTimeout = 60 * time.Second
+	maxDevCmdTimeout  = 300 * time.Second
 )
 
 type limitedBuffer struct {
@@ -50,7 +52,7 @@ func execWithLimits(ctx context.Context, dir string, args []string, extraEnv []s
 	if len(args) == 0 {
 		return "", "", -1, false, errors.New("empty command")
 	}
-	if timeout <= 0 || timeout > maxCmdTimeout {
+	if timeout <= 0 || timeout > maxDevCmdTimeout {
 		timeout = defaultCmdTimeout
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
@@ -99,7 +101,11 @@ func (s *Server) toolGitStatus(ctx context.Context, lockedSlug string, args json
 		Project string `json:"project"`
 	}
 	_ = json.Unmarshal(args, &in)
-	proj, err := s.resolveProject(lockedSlug, in.Project)
+	_, perms, _ := s.effectiveAccess()
+	if err := s.requireRead(perms); err != nil {
+		return nil, "", "", err
+	}
+	proj, err := s.resolveProject(lockedSlug, in.Project, perms)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -116,7 +122,7 @@ func (s *Server) toolGitStatus(ctx context.Context, lockedSlug string, args json
 	}, proj.Slug, ".", nil
 }
 
-func filterSensitiveDiff(diff string) string {
+func filterSensitiveDiffWithOptions(diff string, allowEnvFiles bool) string {
 	if !strings.Contains(diff, "diff --git ") {
 		return diff
 	}
@@ -133,7 +139,7 @@ func filterSensitiveDiff(diff string) string {
 		blocked := false
 		for _, f := range fields {
 			clean := strings.TrimPrefix(strings.TrimPrefix(f, "a/"), "b/")
-			if security.IsSensitivePath(clean) {
+			if security.IsSensitivePathWithOptions(clean, allowEnvFiles) {
 				blocked = true
 				break
 			}
@@ -154,7 +160,11 @@ func (s *Server) toolGitDiff(ctx context.Context, lockedSlug string, args json.R
 		MaxBytes int    `json:"max_bytes"`
 	}
 	_ = json.Unmarshal(args, &in)
-	proj, err := s.resolveProject(lockedSlug, in.Project)
+	_, perms, _ := s.effectiveAccess()
+	if err := s.requireRead(perms); err != nil {
+		return nil, "", in.Path, err
+	}
+	proj, err := s.resolveProject(lockedSlug, in.Project, perms)
 	if err != nil {
 		return nil, "", in.Path, err
 	}
@@ -164,20 +174,20 @@ func (s *Server) toolGitDiff(ctx context.Context, lockedSlug string, args json.R
 	}
 	relPath := "."
 	if strings.TrimSpace(in.Path) != "" {
-		_, _, relPath, err = security.ResolveSafePath(proj.Path, in.Path)
+		_, _, relPath, err = security.ResolveSafePathWithOptions(proj.Path, in.Path, perms.AllowEnvFiles)
 		if err != nil {
-			return nil, proj.Slug, in.Path, err
+			return nil, proj.Slug, in.Path, decorateSensitiveErr(err, in.Path, perms.AllowEnvFiles)
 		}
 		cmdArgs = append(cmdArgs, "--", relPath)
 	} else {
 		cmdArgs = append(cmdArgs, "--", ".")
-		cmdArgs = append(cmdArgs, security.GitDiffExcludePathspecs()...)
+		cmdArgs = append(cmdArgs, security.GitDiffExcludePathspecsWithOptions(perms.AllowEnvFiles)...)
 	}
 	out, errOut, code, trunc, err := execWithLimits(ctx, proj.Path, cmdArgs, gitEnv(), 20*time.Second)
 	if err != nil {
 		return nil, proj.Slug, relPath, err
 	}
-	out = filterSensitiveDiff(out)
+	out = filterSensitiveDiffWithOptions(out, perms.AllowEnvFiles)
 	if in.MaxBytes > 0 && in.MaxBytes < len(out) {
 		out = out[:in.MaxBytes]
 		trunc = true
@@ -200,7 +210,11 @@ func (s *Server) toolGitLog(ctx context.Context, lockedSlug string, args json.Ra
 		Path    string `json:"path"`
 	}
 	_ = json.Unmarshal(args, &in)
-	proj, err := s.resolveProject(lockedSlug, in.Project)
+	_, perms, _ := s.effectiveAccess()
+	if err := s.requireRead(perms); err != nil {
+		return nil, "", in.Path, err
+	}
+	proj, err := s.resolveProject(lockedSlug, in.Project, perms)
 	if err != nil {
 		return nil, "", in.Path, err
 	}
@@ -213,9 +227,9 @@ func (s *Server) toolGitLog(ctx context.Context, lockedSlug string, args json.Ra
 	cmdArgs := []string{"git", "log", fmt.Sprintf("-n%d", in.Limit), "--stat", "--pretty=format:%h %ad %an <%s>", "--date=short"}
 	relPath := "."
 	if strings.TrimSpace(in.Path) != "" {
-		_, _, relPath, err = security.ResolveSafePath(proj.Path, in.Path)
+		_, _, relPath, err = security.ResolveSafePathWithOptions(proj.Path, in.Path, perms.AllowEnvFiles)
 		if err != nil {
-			return nil, proj.Slug, in.Path, err
+			return nil, proj.Slug, in.Path, decorateSensitiveErr(err, in.Path, perms.AllowEnvFiles)
 		}
 		cmdArgs = append(cmdArgs, "--", relPath)
 	}
@@ -278,7 +292,23 @@ func parseSafeCommandString(s string) ([]string, error) {
 	return args, nil
 }
 
-func validateSafeArgs(args []string) error {
+func buildDevShellArgs(command string) []string {
+	return buildDevShellArgsForOS(runtime.GOOS, command, exec.LookPath)
+}
+
+func buildDevShellArgsForOS(goos, command string, lookPath func(string) (string, error)) []string {
+	if goos == "windows" {
+		if lookPath != nil {
+			if _, err := lookPath("powershell.exe"); err == nil {
+				return []string{"powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command}
+			}
+		}
+		return []string{"cmd.exe", "/C", command}
+	}
+	return []string{"sh", "-c", command}
+}
+
+func validateSafeArgs(args []string, allowEnvFiles, allowGitWrite bool) error {
 	if len(args) == 0 {
 		return errors.New("command args cannot be empty")
 	}
@@ -287,16 +317,25 @@ func validateSafeArgs(args []string) error {
 		return errors.New("explicit executable paths are blocked in safe mode; use bare command name")
 	}
 	// Block accessing sensitive files via command arguments (including rev:path syntax).
-	for _, a := range args[1:] {
+	skipNextValue := false
+	for i, a := range args[1:] {
+		if skipNextValue {
+			skipNextValue = false
+			continue
+		}
+		if bin == "git" && len(args) >= 2 && args[1] == "commit" && i >= 1 && (a == "-m" || a == "--message") {
+			skipNextValue = true
+			continue
+		}
 		if strings.HasPrefix(a, "-") {
 			continue
 		}
-		if security.IsSensitivePath(a) {
-			return security.ErrSensitivePath
+		if security.IsSensitivePathWithOptions(a, allowEnvFiles) {
+			return decorateSensitiveErr(security.ErrSensitivePath, a, allowEnvFiles)
 		}
 		if idx := strings.IndexByte(a, ':'); idx > 0 {
-			if security.IsSensitivePath(a[idx+1:]) {
-				return security.ErrSensitivePath
+			if security.IsSensitivePathWithOptions(a[idx+1:], allowEnvFiles) {
+				return decorateSensitiveErr(security.ErrSensitivePath, a[idx+1:], allowEnvFiles)
 			}
 		}
 	}
@@ -304,7 +343,7 @@ func validateSafeArgs(args []string) error {
 	switch bin {
 	case "git":
 		if len(args) < 2 {
-			return errors.New("git requires a read-only subcommand (status, diff, log, branch, show)")
+			return errors.New("git requires a subcommand (status, diff, log, branch, show)")
 		}
 		allowed := map[string]bool{
 			"status":    true,
@@ -315,8 +354,13 @@ func validateSafeArgs(args []string) error {
 			"rev-parse": true,
 			"ls-files":  true,
 		}
+		if allowGitWrite {
+			for _, sub := range []string{"add", "commit", "branch", "checkout", "switch", "restore", "stash", "pull", "push", "fetch", "merge", "rebase", "tag"} {
+				allowed[sub] = true
+			}
+		}
 		if !allowed[args[1]] {
-			return fmt.Errorf("git subcommand %q is blocked in safe mode; run it locally", args[1])
+			return fmt.Errorf("git subcommand %q is blocked in safe mode; enable 'Git Commit, Branch & Push' or 'Full Developer Shell' at http://127.0.0.1:39400", args[1])
 		}
 		for _, a := range args[2:] {
 			low := strings.ToLower(a)
@@ -334,11 +378,16 @@ func validateSafeArgs(args []string) error {
 
 	case "go":
 		if len(args) < 2 {
-			return errors.New("go requires a subcommand (test, build, vet, version)")
+			return errors.New("go requires a subcommand (test, build, vet, version, list, mod)")
 		}
-		allowed := map[string]bool{"test": true, "build": true, "vet": true, "version": true}
+		allowed := map[string]bool{"test": true, "build": true, "vet": true, "version": true, "list": true, "mod": true}
 		if !allowed[args[1]] {
-			return fmt.Errorf("go subcommand %q is blocked in safe mode; run it locally", args[1])
+			return fmt.Errorf("go subcommand %q is blocked in safe mode; switch to 'Full Developer Shell' at http://127.0.0.1:39400", args[1])
+		}
+		if args[1] == "mod" {
+			if len(args) < 3 || (args[2] != "tidy" && args[2] != "verify" && args[2] != "download") {
+				return errors.New("go mod in safe mode only allows: tidy, verify, download")
+			}
 		}
 		for _, a := range args[2:] {
 			if strings.HasPrefix(a, "-exec") || strings.HasPrefix(a, "-toolexec") {
@@ -347,37 +396,85 @@ func validateSafeArgs(args []string) error {
 		}
 		return nil
 
-	case "python3":
+	case "pytest":
+		return nil
+
+	case "python3", "python":
 		if len(args) < 3 || args[1] != "-m" {
-			return errors.New("python3 in safe mode only allows: python3 -m (unittest|pytest|py_compile) ...")
+			return fmt.Errorf("%s in safe mode only allows: %s -m (unittest|pytest|py_compile|mypy|ruff|black|flake8) ...", bin, bin)
 		}
 		switch args[2] {
-		case "unittest", "pytest", "py_compile":
+		case "unittest", "pytest", "py_compile", "mypy", "ruff", "black", "flake8":
 			return nil
 		default:
-			return fmt.Errorf("python3 module %q is blocked in safe mode; run it locally", args[2])
+			return fmt.Errorf("%s module %q is blocked in safe mode; switch to 'Full Developer Shell' at http://127.0.0.1:39400", bin, args[2])
 		}
 
-	case "npm", "pnpm", "yarn":
+	case "npm", "pnpm", "yarn", "bun":
 		if len(args) < 2 {
-			return fmt.Errorf("%s requires test or run (lint|typecheck|build)", bin)
+			return fmt.Errorf("%s requires test, lint, check, typecheck, build, or run", bin)
 		}
-		if args[1] == "test" {
+		switch args[1] {
+		case "test", "lint", "check", "typecheck", "build":
 			return nil
-		}
-		if args[1] == "run" && len(args) >= 3 {
-			switch args[2] {
-			case "lint", "typecheck", "build":
+		case "run":
+			if len(args) >= 3 {
 				return nil
 			}
 		}
-		return fmt.Errorf("%s %s is blocked in safe mode; run it locally", bin, strings.Join(args[1:], " "))
+		return fmt.Errorf("%s %s is blocked in safe mode; switch to 'Full Developer Shell' at http://127.0.0.1:39400", bin, strings.Join(args[1:], " "))
+
+	case "npx":
+		if len(args) < 2 {
+			return errors.New("npx in safe mode requires one of: tsc, eslint, prettier, vitest, jest, playwright")
+		}
+		toolIdx := 1
+		if args[1] == "--no-install" && len(args) >= 3 {
+			toolIdx = 2
+		}
+		switch args[toolIdx] {
+		case "tsc", "eslint", "prettier", "vitest", "jest", "playwright":
+			return nil
+		default:
+			return fmt.Errorf("npx %q is blocked in safe mode; switch to 'Full Developer Shell' at http://127.0.0.1:39400", args[toolIdx])
+		}
+
+	case "php":
+		if len(args) >= 3 && args[1] == "-l" {
+			return nil
+		}
+		if len(args) >= 3 && args[1] == "artisan" && args[2] == "test" {
+			return nil
+		}
+		return errors.New("php in safe mode only allows: php -l <file> or php artisan test")
+
+	case "composer":
+		if len(args) >= 2 && (args[1] == "test" || args[1] == "validate") {
+			return nil
+		}
+		return errors.New("composer in safe mode only allows: test, validate")
+
+	case "dotnet":
+		if len(args) < 2 {
+			return errors.New("dotnet in safe mode requires: build, test, restore, or format")
+		}
+		switch args[1] {
+		case "build", "test", "restore", "format":
+			return nil
+		default:
+			return fmt.Errorf("dotnet subcommand %q is blocked in safe mode", args[1])
+		}
 
 	case "cargo":
-		if len(args) < 2 || (args[1] != "check" && args[1] != "test") {
-			return errors.New("cargo in safe mode only allows: check, test")
+		if len(args) < 2 {
+			return errors.New("cargo in safe mode only allows: check, test, build, clippy")
 		}
-		return nil
+		switch args[1] {
+		case "check", "test", "build", "clippy":
+			return nil
+		default:
+			return errors.New("cargo in safe mode only allows: check, test, build, clippy")
+		}
 
 	case "godot":
 		for _, a := range args[1:] {
@@ -387,14 +484,36 @@ func validateSafeArgs(args []string) error {
 		}
 		return errors.New("godot in safe mode requires --headless")
 
-	case "flutter":
-		if len(args) < 2 || (args[1] != "analyze" && args[1] != "test") {
-			return errors.New("flutter in safe mode only allows: analyze, test")
+	case "flutter", "dart":
+		if len(args) < 2 {
+			return fmt.Errorf("%s in safe mode only allows: analyze, test, pub, build", bin)
+		}
+		switch args[1] {
+		case "analyze", "test", "pub", "build":
+			return nil
+		default:
+			return fmt.Errorf("%s in safe mode only allows: analyze, test, pub, build", bin)
+		}
+
+	case "make":
+		if len(args) < 2 {
+			return errors.New("make in safe mode only allows: test, check, build, lint")
+		}
+		switch args[1] {
+		case "test", "check", "build", "lint":
+		default:
+			return fmt.Errorf("make target %q is blocked in safe mode", args[1])
+		}
+		for _, a := range args[2:] {
+			low := strings.ToLower(a)
+			if low == "-f" || strings.HasPrefix(low, "--file") || strings.HasPrefix(low, "shell=") {
+				return fmt.Errorf("make argument %q is blocked in safe mode", a)
+			}
 		}
 		return nil
 
 	default:
-		return fmt.Errorf("command %q is blocked in safe mode. Run destructive or arbitrary commands locally (or restart HelixMCP with --cmd-mode=dev if explicitly needed)", bin)
+		return fmt.Errorf("command %q is blocked in safe mode. Enable 'Full Developer Shell' at http://127.0.0.1:39400 if explicitly needed", bin)
 	}
 }
 
@@ -408,27 +527,28 @@ func (s *Server) toolRunCommand(ctx context.Context, lockedSlug string, args jso
 	if err := json.Unmarshal(args, &in); err != nil {
 		return nil, "", "", err
 	}
-	proj, err := s.resolveProject(lockedSlug, in.Project)
+	cfg, err := s.store.LoadConfig()
 	if err != nil {
 		return nil, "", "", err
 	}
-	cfg, err := s.store.LoadConfig()
+	perms, mode := cfg.EffectivePermissions(s.cmdModeOverride)
+	proj, err := s.resolveProject(lockedSlug, in.Project, perms)
 	if err != nil {
-		return nil, proj.Slug, "", err
-	}
-	mode := cfg.CmdMode
-	if s.cmdModeOverride != "" {
-		mode = s.cmdModeOverride
+		return nil, "", "", err
 	}
 	if mode == "off" {
-		return nil, proj.Slug, "", errors.New("run_command is disabled (cmd_mode=off); run commands locally")
+		return nil, proj.Slug, "", permissionError("run_command is disabled (cmd_mode=off). Enable 'Safe Build & Test' or 'Full Developer Shell' at http://127.0.0.1:39400")
 	}
 
+	maxTimeout := maxSafeCmdTimeout
+	if mode == "dev" {
+		maxTimeout = maxDevCmdTimeout
+	}
 	timeout := defaultCmdTimeout
 	if in.TimeoutSeconds > 0 {
 		timeout = time.Duration(in.TimeoutSeconds) * time.Second
-		if timeout > maxCmdTimeout {
-			timeout = maxCmdTimeout
+		if timeout > maxTimeout {
+			timeout = maxTimeout
 		}
 	}
 
@@ -445,10 +565,10 @@ func (s *Server) toolRunCommand(ctx context.Context, lockedSlug string, args jso
 		} else {
 			return nil, proj.Slug, "", errors.New("provide args array (or command string)")
 		}
-		if err := validateSafeArgs(execArgs); err != nil {
+		if err := validateSafeArgs(execArgs, perms.AllowEnvFiles, perms.AllowGitWrite); err != nil {
 			return nil, proj.Slug, strings.Join(execArgs, " "), err
 		}
-		// Never let git diff in run_command expose tracked sensitive files either.
+		// Never let git diff in run_command expose sensitive files either.
 		if filepath.Base(execArgs[0]) == "git" && len(execArgs) >= 2 && execArgs[1] == "diff" {
 			hasDashDash := false
 			for _, a := range execArgs {
@@ -459,7 +579,7 @@ func (s *Server) toolRunCommand(ctx context.Context, lockedSlug string, args jso
 			}
 			if !hasDashDash {
 				execArgs = append(execArgs, "--", ".")
-				execArgs = append(execArgs, security.GitDiffExcludePathspecs()...)
+				execArgs = append(execArgs, security.GitDiffExcludePathspecsWithOptions(perms.AllowEnvFiles)...)
 			}
 		}
 	} else {
@@ -467,7 +587,7 @@ func (s *Server) toolRunCommand(ctx context.Context, lockedSlug string, args jso
 		if len(in.Args) > 0 {
 			execArgs = in.Args
 		} else if strings.TrimSpace(in.Command) != "" {
-			execArgs = []string{"sh", "-c", in.Command}
+			execArgs = buildDevShellArgs(in.Command)
 		} else {
 			return nil, proj.Slug, "", errors.New("provide args array or command string")
 		}
@@ -479,7 +599,7 @@ func (s *Server) toolRunCommand(ctx context.Context, lockedSlug string, args jso
 	}
 	out, errOut, code, trunc, runErr := execWithLimits(ctx, proj.Path, execArgs, env, timeout)
 	if mode == "safe" && filepath.Base(execArgs[0]) == "git" && len(execArgs) >= 2 && execArgs[1] == "diff" {
-		out = filterSensitiveDiff(out)
+		out = filterSensitiveDiffWithOptions(out, perms.AllowEnvFiles)
 	}
 	if runErr != nil {
 		return nil, proj.Slug, execArgs[0], runErr
